@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+.workbuddy/
+dist/
+sessions/*.json
+sessions/*.md
+.env
