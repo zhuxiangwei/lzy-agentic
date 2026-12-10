@@ -667,8 +667,8 @@
   // 生成到 web/assets/），运行时不做任何逐像素绘制；canvas 仅画星点闪烁、星尘、
   // 流星三类少量动态元素，视差与卫星轨道用 transform 合成层实现。
   // 几何常量与生成脚本对齐：行星图 1900px、行星半径 560px（盘占图 58.95%）。
-  var PLANET_X = 100, PLANET_Y = 114;                  // % 视口：行星中心锚点
-  var MOON_ORBIT_A = 98, MOON_ORBIT_B = 21, MOON_DROP = 12;  // vmin：卫星轨道半轴/下移
+  var PLANET_X = 78, PLANET_Y = 64;                  // % 视口：行星中心锚点（远景）
+  var MOON_ORBIT_A = 32, MOON_ORBIT_B = 8, MOON_DROP = 3;  // vmin：卫星轨道半轴/下移（环外缘 25.6vmin）
   var MOON_TILT = 0.34;
 
   function initSpaceScene() {
@@ -730,7 +730,7 @@
     function placeMoon(t) {
       if (!moonEl) return;
       var vmin = Math.min(w, h) / 100;
-      var a = t * 0.000042;
+      var a = t * 0.0000698;    // 公转周期约 90s
       var ct = Math.cos(MOON_TILT), st = Math.sin(MOON_TILT);
       var ox = MOON_ORBIT_A * Math.cos(a), oy = MOON_ORBIT_B * Math.sin(a);
       var cx = PLANET_X / 100 * w + (ox * ct - oy * st) * vmin;

@@ -23,8 +23,8 @@ OUT = Path(__file__).resolve().parents[1] / "web" / "assets"
 S = 1900          # 行星三层图像边长
 R = 560           # 行星半径（像素）
 CX = CY = S / 2
-RING_RX = R * 1.62
-RING_RY = R * 0.30
+RING_RX = R * 1.42
+RING_RY = R * 0.26
 RING_TILT = 0.34  # 环系倾角（弧度）：左缘抬进画面，环系才可见
 SUN2D = np.array([-0.72, -0.69])  # 行星→太阳方向（图面坐标，y 向下）
 SUN3D = np.array([-0.60, -0.58, 0.55])
@@ -192,15 +192,15 @@ def gen_bg_deep() -> Image.Image:
 def _ring_profile(r: np.ndarray) -> np.ndarray:
     """r: 归一化环半径（0=行星中心，1=环外缘）。返回不透明度剖面。"""
     a = np.zeros_like(r)
-    a = np.where((r >= 0.617) & (r < 0.660), 0.16, a)           # C 环
-    a = np.where((r >= 0.660) & (r < 0.700), 0.04, a)           # 间隙
-    b_ring = ((r >= 0.700) & (r < 0.860)).astype(F32)
+    a = np.where((r >= 0.704) & (r < 0.741), 0.16, a)           # C 环
+    a = np.where((r >= 0.741) & (r < 0.771), 0.04, a)           # 间隙
+    b_ring = ((r >= 0.771) & (r < 0.889)).astype(F32)
     a = np.where(b_ring, 0.62, a)
-    a = np.where((r >= 0.860) & (r < 0.895), 0.07, a)           # Cassini 缝
-    a_ring = ((r >= 0.895) & (r < 0.985)).astype(F32)
+    a = np.where((r >= 0.889) & (r < 0.912), 0.07, a)           # Cassini 缝
+    a_ring = ((r >= 0.912) & (r < 0.978)).astype(F32)
     a = np.where(a_ring, 0.42, a)
-    a = np.where((r >= 0.948) & (r < 0.958), 0.08, a)           # Encke 隙
-    edge = np.clip((1.0 - r) / 0.015, 0, 1) * np.clip((r - 0.617) / 0.01, 0, 1)
+    a = np.where((r >= 0.947) & (r < 0.955), 0.08, a)           # Encke 隙
+    edge = np.clip((1.0 - r) / 0.02, 0, 1) * np.clip((r - 0.704) / 0.012, 0, 1)
     return a * edge
 
 
@@ -228,7 +228,7 @@ def _ring_pixels():
     shadow = (t > 0) & (perp < R * 0.99)
     shade = np.where(shadow, 0.38, 1.0)
 
-    col = np.array([188, 212, 238], F32) / 255
+    col = np.array([176, 200, 228], F32) / 255
     lit = (0.55 + 0.45 * np.clip(-(qx / RING_RX), -1, 1))[:, :, None] ** 0.5
     rgb = col[None, None, :] * lit * shade[:, :, None]
     a = alpha * np.where(shadow, 0.8, 1.0)
@@ -254,30 +254,40 @@ def _planet_body():
     # 云带：水平拉伸的 fBm（fx 大 = 沿经度平滑、随纬度快变）+ 湍流扭曲
     turb = fbm(S, S, 3.0, 51.2, fx=2.6, fy=0.42)
     swirl = fbm(S, S, 2.7, 51.7, fx=1.5, fy=0.7)
-    zone = np.clip(ny * 0.5 + 0.5 + (turb - 0.5) * 0.7 + (swirl - 0.5) * 0.26, 0, 1)
+    zone = np.clip(ny * 0.5 + 0.5 + (turb - 0.5) * 0.85 + (swirl - 0.5) * 0.3
+                   + 0.06 * np.sin(ny * 7 + turb * 4), 0, 1)
     stops = np.array([0.00, 0.30, 0.55, 0.78, 1.00])
-    cols = np.array([[10, 20, 34], [26, 54, 78], [62, 108, 136],
-                     [122, 168, 192], [186, 214, 228]], F32) / 255
+    cols = np.array([[8, 16, 28], [22, 48, 72], [58, 104, 134],
+                     [128, 176, 202], [196, 222, 236]], F32) / 255
     albedo = np.zeros((S, S, 3), F32)
     flat = zone.ravel()
     for ch in range(3):
         albedo[:, :, ch] = np.interp(flat, stops, cols[:, ch]).reshape(S, S)
     # 细亮带纹
     lines = 0.5 + 0.5 * np.sin(ny * 34 + turb * 9)
-    albedo *= (0.86 + 0.14 * lines)[:, :, None]
-    # 风暴椭圆（两处淡斑）
-    for sx, sy, sr, sa in [(0.30, 0.16, 0.10, 0.22), (-0.42, -0.30, 0.07, 0.16)]:
+    albedo *= (0.82 + 0.18 * lines)[:, :, None]
+    # 极区压暗
+    albedo *= (1 - 0.25 * np.clip((np.abs(ny) - 0.72) / 0.28, 0, 1))[:, :, None]
+    # 风暴：暖色大椭圆 + 暗斑 + 小亮斑
+    for sx, sy, sr, sa, scol in [(0.34, 0.10, 0.13, 0.30, (198, 180, 152)),
+                                 (-0.45, -0.35, 0.08, 0.25, (26, 46, 66)),
+                                 (0.10, -0.58, 0.05, 0.18, (150, 186, 206))]:
         sd = np.hypot((nx - sx) / (sr * 2.4), (ny - sy) / sr)
-        albedo += np.array([70, 96, 110], F32) / 255 * (np.exp(-sd * sd) * sa)[:, :, None]
+        albedo += np.array(scol, F32) / 255 * (np.exp(-sd * sd) * sa)[:, :, None]
 
     diffuse = np.clip(nx * SUN3D[0] + ny * SUN3D[1] + nz * SUN3D[2], 0, 1)
     diffuse = diffuse ** 0.92
     rim = (1 - nz) ** 2.6 * np.clip(diffuse * 1.6, 0, 1)
     airglow = (1 - nz) ** 3 * (1 - diffuse)
+    # 夜面前向散射细弧（太阳在行星背后时的大气透光边）
+    backlit = np.clip(-(dx / np.maximum(d, 1)) * SUN2D[0]
+                      - (dy / np.maximum(d, 1)) * SUN2D[1], 0, 1) ** 2
+    crescent = (1 - nz) ** 3.5 * (1 - diffuse) ** 0.5 * backlit
 
     col = albedo * (0.045 + 1.22 * diffuse)[:, :, None]
     col += np.array([146, 196, 244], F32) / 255 * (rim * 0.8)[:, :, None]
     col += np.array([38, 66, 116], F32) / 255 * (airglow * 0.35)[:, :, None]
+    col += np.array([120, 170, 230], F32) / 255 * (crescent * 0.5)[:, :, None]
 
     rgba = np.zeros((S, S, 4), F32)
     rgba[:, :, :3] = np.clip(col, 0, 1)

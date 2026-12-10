@@ -56,11 +56,11 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
   position: absolute; left: 7vw; top: 56vh; width: 21vmin;
   filter: brightness(1.35) drop-shadow(0 0 14px rgba(150, 180, 255, 0.30));
 }
-/* 行星锚点在 (100vw, 114vh)：露左上弧 + 环系左缘，与旧自绘构图一致 */
-.planet-img, .planet-clouds, .planet-glow { position: absolute; left: 100%; top: 114%; transform: translate(-50%, -50%); }
-.planet-img { width: 217vmin; }
+/* 行星：远景标本，锚点 (78vw, 64vh)，盘径 36vmin（图 61vmin × 58.95%） */
+.planet-img, .planet-clouds, .planet-glow { position: absolute; left: 78%; top: 64%; transform: translate(-50%, -50%); }
+.planet-img { width: 61vmin; }
 .planet-clouds {
-  width: 127.9vmin; aspect-ratio: 1; border-radius: 50%; overflow: hidden; opacity: 0.5;
+  width: 36vmin; aspect-ratio: 1; border-radius: 50%; overflow: hidden; opacity: 0.5;
   -webkit-mask-image: linear-gradient(125deg, #000 18%, rgba(0, 0, 0, 0.35) 58%, transparent 80%);
   mask-image: linear-gradient(125deg, #000 18%, rgba(0, 0, 0, 0.35) 58%, transparent 80%);
 }
@@ -71,27 +71,19 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 }
 @keyframes cloudDrift { to { transform: translateX(-50%); } }
 .planet-glow {
-  width: 148vmin; aspect-ratio: 1; border-radius: 50%; mix-blend-mode: screen;
+  width: 41.6vmin; aspect-ratio: 1; border-radius: 50%; mix-blend-mode: screen;
   background: radial-gradient(circle, transparent 36%, rgba(120, 180, 240, 0.15) 43%, transparent 58%);
   animation: breathe 46s ease-in-out infinite;
 }
-.planet-moon { position: absolute; left: 0; top: 0; width: 9vmin; margin: -4.5vmin 0 0 -4.5vmin; will-change: transform, opacity; }
+.planet-moon { position: absolute; left: 0; top: 0; width: 4.5vmin; margin: -2.25vmin 0 0 -2.25vmin; will-change: transform, opacity; }
 @media (prefers-reduced-motion: reduce) {
-  .clouds-inner, .planet-glow, .orbit, .brand-ring-a, .brand-ring-b { animation: none; }
+  .clouds-inner, .planet-glow, .brand-ring-a, .brand-ring-b { animation: none; }
 }
 #star-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.orbit { position: absolute; border: 1px solid rgba(126, 186, 230,0.07); border-radius: 50%; }
-.orbit-a { width: 900px; height: 900px; right: -280px; top: -420px; animation: orbitSpin 150s linear infinite; }
-.orbit-a::after {
-  content: ""; position: absolute; top: 50%; left: -3px; width: 5px; height: 5px;
-  border-radius: 50%; background: var(--cyan); box-shadow: 0 0 14px var(--cyan);
-}
-.orbit-b { width: 1200px; height: 1200px; left: -420px; bottom: -760px; animation: orbitSpin 220s linear infinite reverse; }
 .scan-veil {
   position: absolute; inset: 0; opacity: 0.22; mix-blend-mode: overlay;
   background: repeating-linear-gradient(180deg, rgba(210, 236, 255,0.02) 0 1px, transparent 1px 4px);
 }
-@keyframes orbitSpin { to { transform: rotate(360deg); } }
 
 .app-shell {
   position: relative;
