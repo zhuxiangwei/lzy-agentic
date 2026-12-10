@@ -110,11 +110,11 @@ UI 顶部常驻一个全局切换项「opencode 调用网络」，二选一，�
 
 **git 历史是流水线的事实来源与痕迹数据库，优先级高于 SQLite；MD 是当前快照，SQLite 只做查询索引。** 凡能用 git 记录的，一律记录，贯穿任务书、方案书、执行与审核全流程。
 
-**单仓库 + 任务 worktree 分支**（取代双仓库同步方案）：
+**单仓库 + 任务 worktree 分支**：
 
 - 前提：`task.cwd` 应是 git 仓库；向导第 2 步若为普通目录则自动 `git init` 建本地仓库（纯本地、不配远端），随后做一次初始提交（空仓库无法建 worktree），再开始任务。此初始化写入 `.git/` 是任务前提，不视为污染。无远端仓库开任务时 UI 显示一行风险提示（痕迹仅本地保存，丢失风险自负），不阻断流程。
 - **worktree 在向导阶段建立**：向导第 2 步选定工作目录后即记录原分支与时间戳，用 `git worktree add` 检出专用分支 `lzy/<task_id>`；此后流水线全程在该 worktree 内进行（任务书也写在此 worktree 的产物目录），**用户主目录与 HEAD 完全不动**。
-- 产物目录 `<worktree>/.lzy-agentic/tasks/<task_id>/` 只是分支内的普通文件夹（不再是独立 git 仓库）；代码改动与 MD 产物**在同一个分支、同一条 commit 线上**演进——天然有序，原本需要的跨仓库同步、双 sha 锁定、同名 tag 配对机制全部取消。
+- 产物目录 `<worktree>/.lzy-agentic/tasks/<task_id>/` 是分支内的普通文件夹；代码改动与 MD 产物**在同一个分支、同一条 commit 线上**演进。
 - 前置校验**从拉取开始**：有远端时先 `git fetch` 拉最新（只读），无远端则跳过；基于最新基线建 worktree 分支；`fetch` 时间、工作区检查时间、分支创建时间、原分支名均记时间戳备查，形成开工审计链。
 
 **提交与留痕**：
@@ -162,7 +162,7 @@ UI 顶部常驻一个全局切换项「opencode 调用网络」，二选一，�
 - **底座切换是独立串行步骤**：`qie_ai` 切换经局域网 `:8099` 由后端直接发起，**不经 opencode 会话**；四底座互斥，每次切换 = 改自启 + 整机重启（27–55 s，含服务加载）。切换期间不发起其他调用，**必须等 `qie_ai` 返回（目标底座 active、就绪判定通过）才继续下一步**。
 - 每次调用前写 `step` 记录，调用后写产物路径与判定；Windows 部署启停封装为统一接口，异常也必须停止。
 - 模型标识、底座映射、启停命令、超时全部放配置，不写死在流程代码里。
-- **Ornith 部署**：`C:\local-desk\start_ornith.ps1`，`llama-server.exe` + param 参数 + 参数数组 + 前台运行，端口 8094，默认 `--host 127.0.0.1`。从 WSL 调用须改写为 `0.0.0.0` 或网关 IP，后台启动 + 轮询 `/health` + 用完停止（实测见 opencode 会话 `ses_db456d97`）。
+- **Ornith 部署**：`C:\local-desk\start_ornith.ps1`，`llama-server.exe` + param 参数 + 参数数组 + 前台运行，端口 8094，默认 `--host 127.0.0.1`。从 WSL 调用须改写为 `0.0.0.0` 或网关 IP，后台启动 + 轮询 `/health` + 用完停止。
 - **不涉及视觉模型**：Ornith 为纯文本（无 mmproj、无 `--mmproj`，架构 `qwen35moe`），附件图片/视频只登记路径，不做视觉解析。
 
 ### 5.1 Ornith 任务书专用配置
@@ -245,7 +245,7 @@ required_changes: |
 
 **对话框形态**：统一为**列表框**——列出模型给出的若干选项（每项含 `label` + `description`），底部附一条"自定义回答"输入框；用户选一项或直接填自定义回答，回传给模型继续。
 
-**opencode 执行期的模型提问**：opencode 原生带 `question` 工具（实测会话中 30 次调用），协议为 `question.asked` 事件 + `question/{requestID}/reply` 回复 API（详见 §8），结构含 `custom?` 字段直接支持自定义回答，与列表框一一对应。链路：opencode 经 SDK 发 `question.asked` → 后端经 WS 推 Web 列表框 → 用户选择/自定义 → 调 reply API → opencode 继续。不另造提问机制，只做协议到 WS 的桥接。
+**opencode 执行期的模型提问**：opencode 原生带 `question` 工具，协议为 `question.asked` 事件 + `question/{requestID}/reply` 回复 API（详见 §8），结构含 `custom?` 字段直接支持自定义回答，与列表框一一对应。链路：opencode 经 SDK 发 `question.asked` → 后端经 WS 推 Web 列表框 → 用户选择/自定义 → 调 reply API → opencode 继续。不另造提问机制，只做协议到 WS 的桥接。
 
 **Ornith 的任务书提问**：Ornith 经 OpenAI 兼容 API 直接调用、不经 opencode；任务书生成/审核阶段需要用户补充信息时，由提示词约定其输出结构化 `questions`，后端解析后推 WS 弹同一套列表框，用户回答作为补充输入重新调用，**就地改写 `01-taskbook.md` 并重审**。
 
@@ -259,9 +259,9 @@ required_changes: |
 - **分工**：HTTP 负责 CRUD、文件选择器、URL 登记、静态页（无文件上传端点）；WebSocket 负责实时事件（步骤开始/结束、当前模型、产物路径、判定、错误、终止通知、模型提问列表框）与控制命令（确认任务书、提问回答、终止、发起归档）。事件结构 `{type, task_id, step, model, level, message, artifact, verdict, ts}`。
 - **提问回答的转发关系**：用户在 Web 列表框作答 → WS 控制命令把答案送到后端 → 后端调用 opencode SDK 的 `question/{requestID}/reply` 回复 opencode。WS 只负责"前端到后端"这段，SDK reply 负责"后端到 opencode"那段，二者是上下游、不是两套机制；Ornith 的提问没有 reply API，用户答案作为补充输入重新调用 Ornith（§7.2）。
 - 后台单任务 worker，HTTP 请求不同步等待模型；状态每步落库，页面刷新重连并回放。
-- **opencode 无头运行**：全局常驻 `opencode serve --service`（启动时拉起、不随任务起停，实测已在运行），后端经 `@opencode-ai/sdk` 订阅事件流、发送指令；opencode 的 TUI **不呈现**（Tauri Shell 内只有 WebView，无终端通道）。**不用 `opencode run`**——一次性跑完遇 question 无人应答会卡死/失败；也不传 opencode 的 `--worktree` 参数，避免与本方案 worktree 嵌套。
+- **opencode 无头运行**：全局常驻 `opencode serve --service`（启动时拉起、不随任务起停），后端经 `@opencode-ai/sdk` 订阅事件流、发送指令；opencode 的 TUI **不呈现**（Tauri Shell 内只有 WebView，无终端通道）。**不用 `opencode run`**——一次性跑完遇 question 无人应答会卡死/失败；也不传 opencode 的 `--worktree` 参数，避免与本方案 worktree 嵌套。
 - **每任务新会话（原则）**：每个任务用 SDK `POST /session` 新建独立会话，指定本方案的 worktree 目录为工作目录；会话之间隔离、不复用，避免任务间干扰。后端单任务 worker 保证同一时刻只有一个会话在调用推理机，不违背模型串行约束；启动前的推理机空闲判定见 §9.2.1（opencode 会话 + 推理机物理状态两路叠加，不依赖 `qie_ai status`）。任务结束/中止时用 `POST /session/{id}/abort` 收尾（若仍在跑）。**失败不续跑**——直接在新建会话重跑，`sessionID` 只记入 step 记录备查，不作为续跑依据；因此无需在数据库长期维护会话状态。
-- **question 桥接已核实**（SDK v2.4.5）：opencode 自带 question 协议——事件 `question.asked` / `question.replied` / `question.rejected`，结构含 `question`、`header`、`options[{label,description}]`、`multiple?`、`custom?`（`custom` 即"自定义回答"）；后端收到 `question.asked` 经 WS 推 Web 列表框，用户答完调 `POST /api/session/{sessionID}/question/{requestID}/reply`（或 `/reject`），opencode 继续。§7.2 的列表框直接使用此协议，不另造机制。
+- **question 桥接**（SDK v2.4.5）：opencode 自带 question 协议——事件 `question.asked` / `question.replied` / `question.rejected`，结构含 `question`、`header`、`options[{label,description}]`、`multiple?`、`custom?`（`custom` 即"自定义回答"）；后端收到 `question.asked` 经 WS 推 Web 列表框，用户答完调 `POST /api/session/{sessionID}/question/{requestID}/reply`（或 `/reject`），opencode 继续。§7.2 的列表框直接使用此协议，不另造机制。
 
 ### 8.1 安全与端口
 
@@ -300,8 +300,8 @@ required_changes: |
 
 空闲必须【两路叠加】：路 A（opencode 会话层）与路 B（推理机物理层）**同时判空闲才通过**，任一判忙或判定失败即按忙退出，不猜测空闲。
 
-- **路 A · opencode 有无运行中会话**：经 `@opencode-ai/sdk` 连全局常驻 serve（`49374`；serve 有独立密码，裸 HTTP 返回 401，必须走 SDK），列出会话并检查是否存在仍在运行的会话；有则判忙。**覆盖范围有限**：只能看到 opencode 自己的会话；WorkBuddy、AutoClaw2 是独立客户端（各自配 `hy4-flash-sq-128` 直打云端 `dashenzhiyan.com/v1`，不经 opencode serve），其调用不出现在 opencode 会话列表里——这部分只能靠路 B 的物理信号兜底，这正是必须两路叠加的原因。会话状态字段（是否可从 SDK 读到明确的 running/idle）在实施时核实，读不到则本路一律按"可能有会话"从严处理。
-- **路 B · 推理机实际状态**：SSH 到 `faex1`（`ssh zxw@192.168.3.123`，链路已被 bench_api / 运维脚本证实用），在同一次连接里取三项：① `cat /sys/class/drm/card*/device/gpu_busy_percent` 连续采样若干次（间隔约 1s），全部低于阈值（如 `gpu_busy ≤ 5`）才判闲；② `systemctl --user is-active` 四类底座（`llama-router` / `strata-hy4` / `strata-inkling` / `comfyui`，同时最多一个 active）；③ `pgrep -af 'server.py|llama-server|engine/strata'` 列出当前推理进程，用于核对底座与物理信号一致。任一采样点 GPU 忙、或有活动推理进程却在跑非预期底座 → 判忙。物理信号跨底座通用，不依赖某引擎的 `/slots`（Strata 是 Python serve，没有 `/slots`；llama.cpp 是 router，子进程端口随机，也不适合做判据）。
+- **路 A · opencode 有无运行中会话**：经 `@opencode-ai/sdk` 连全局常驻 serve（`49374`；serve 有独立密码，裸 HTTP 返回 401，必须走 SDK），列出会话并检查是否存在仍在运行的会话；有则判忙。覆盖范围：只含 opencode 自己的会话；WorkBuddy、AutoClaw2 是独立客户端（各自配 `hy4-flash-sq-128` 直打云端 `dashenzhiyan.com/v1`，不经 opencode serve），其调用不出现在列表里，由路 B 兜底。会话状态字段（能否从 SDK 读到明确的 running/idle）实施时核实，读不到则本路按"可能有会话"从严处理。
+- **路 B · 推理机实际状态**：SSH 到 `faex1`（`ssh zxw@192.168.3.123`），在同一次连接里取三项：① `cat /sys/class/drm/card*/device/gpu_busy_percent` 连续采样若干次（间隔约 1s），全部低于阈值（如 `gpu_busy ≤ 5`）才判闲；② `systemctl --user is-active` 四类底座（`llama-router` / `strata-hy4` / `strata-inkling` / `comfyui`，同时最多一个 active）；③ `pgrep -af 'server.py|llama-server|engine/strata'` 列出当前推理进程，用于核对底座与物理信号一致。任一采样点 GPU 忙、或有活动推理进程却在跑非预期底座 → 判忙。物理信号跨底座通用，不依赖某引擎的 `/slots`（Strata 是 Python serve，没有 `/slots`；llama.cpp 是 router，子进程端口随机，也不适合做判据）。
 - **补充说明**：`gpu_busy_percent` 是瞬时值，需在短窗口内连续采样取"全闲"，避免 prefill/decode 间隙误判；SSH 偶发超时（LAN 丢包摆动，见推理机运维文档 §10.2）按判定失败处理→退出，不重试猜测。
 
 判定失败、端点不可达或两路结论冲突一律按"忙"处理并退出。

@@ -12,7 +12,7 @@
 
 ---
 
-## 已验证的环境事实
+## 环境事实
 
 | 项 | 结果 |
 |---|---|
@@ -45,7 +45,7 @@ WSL 后端服务（Python）
          └─ Windows 部署：Ornith（按需启停）
 ```
 
-模型分工已核实：`qie_ai` 只负责粗粒度切换推理底座；四个具体模型在 opencode 中有内外两套平行 provider——`lan-llm`（内网）/ `wan-llm`（外网），模型名后半段相同，provider 前缀由全局设定「opencode 调用网络」决定，详见权威文档 `docs/v4-design.md` §5、§2.1。两个 Qwen 模型走 `llamacpp` 底座，Hy4 与 Inkling 分别走 `strata hy4` / `strata inkling`。调用时直接指定模型标识，不在业务代码里重复造模型名。
+模型分工：`qie_ai` 只负责粗粒度切换推理底座；四个具体模型在 opencode 中有内外两套平行 provider——`lan-llm`（内网）/ `wan-llm`（外网），模型名后半段相同，provider 前缀由全局设定「opencode 调用网络」决定，详见权威文档 `docs/v4-design.md` §5、§2.1。两个 Qwen 模型走 `llamacpp` 底座，Hy4 与 Inkling 分别走 `strata hy4` / `strata inkling`。调用时直接指定模型标识，不在业务代码里重复造模型名。
 
 ---
 
@@ -77,7 +77,7 @@ WSL 后端服务（Python）
 
 ### 2. 附件通道（无文件上传）
 
-- **取消文件上传功能，不设大小上限**；Python 3.14 移除 `cgi` 也不再构成约束。
+- **不提供文件上传功能，不设大小上限**。
 - 附件只通过三种方式加入：内置文件管理器多选文件、多选目录、粘贴多个 URL。
 - 本地文件/目录传 Linux 绝对路径并写入 `inputs/manifest.md`；URL 以字符串登记，任务执行前按需下载到后端缓存并记录来源，失败转人工。
 - 依赖只需 `fastapi + uvicorn`，用户级全局安装（`pip install --user`），不装 `python-multipart`。
@@ -170,6 +170,6 @@ Web 前端一级导航目前规划为三个：**任务 / 基础设施 / 保险�
 
 ---
 
-## 总体判断
+## 结论归属
 
-切换成本主要在 UI 层，核心流程沿用 v3 设计。Windows 浏览器访问 WSL 本地服务已实测通过；后端改为命令启动 + 启动前自检，不做系统常驻。**建议采用 Web UI 方案**，不要再投入 WSLg/Tkinter 界面。
+Web UI 方案已采纳，完整设计以 `docs/v4-design.md` 为准。
