@@ -1,8 +1,8 @@
 # lzy-agentic v4 总设计
 
-> 日期：2026-12-10
+> 日期：2026-12-11
 > 仓库：https://github.com/zhuxiangwei/lzy-agentic.git
-> 状态：**设计定稿，不开始实施**
+> 状态：**已进入实施**（后端 `backend/`、前端 `web/`、Tauri 2 Shell `gui/` 均已落地）
 > 权威文档：本文汇总并取代 `v3-design.md`、`web-ui-feasibility.md`、`browser-shell-research.md`、`infrastructure-module.md` 的决策；细节可回看这些文档。
 > 维护原则：**覆盖式更新，不追加**。文档永远只保留当前现状，变更直接改写原文、不叠加"变更记录/历史版本"章节；演进过程交给 git 历史追溯，避免文档膨胀失真。
 
@@ -28,7 +28,7 @@ Windows 侧
 - 后端仅支持 WSL/Linux；Windows 环境检测直接拒绝运行。
 - 后端源码运行，**不做二进制打包**。
 - 依赖采用**全局安装、不建虚拟环境**，沿用当前 WSL 用户级 site：`pip install --user fastapi uvicorn`；不建 venv、不装 `python-multipart`（无文件上传）。现有 `websockets` 在用户 site，`jinja2` 来自系统包。
-- 前端是浏览器页面；Windows 首版额外打包 **Tauri 2 Shell** 管理窗口生命周期，普通浏览器兜底。
+- 前端是浏览器页面；Windows 额外打包 **Tauri 2 Shell** 管理窗口生命周期（已出 msi / nsis），普通浏览器兜底。
 - Tauri 2 用系统 WebView2 / WKWebView / WebKitGTK，同一套前端代码打包 Windows / Linux / macOS。
 
 ### 1.2 运行环境核实结果
@@ -51,12 +51,12 @@ Windows 侧
 - **基础设施**：11 个分类，登记路径与参数、安装检测、升级维护、数据清理、操作日志，详见第 10 节。
 - **保险柜**：存放用户名密码、密钥文件等敏感信息，**当前仅预留入口，暂不做方案**；存储、加密、访问控制等细节后续细化（见 §14）。
 
-### 2.1 全局设定：opencode 调用网络
+### 2.1 全局设定：引擎
 
-UI 顶部常驻一个全局切换项「opencode 调用网络」，二选一，是**全局设定**（不是每任务设定），决定所有新建 opencode 会话走哪套 provider：
+UI 顶栏右侧常驻一个全局切换项「引擎」，与状态芯片同排，二选一，是**全局设定**（不是每任务设定），决定所有新建 opencode 会话走哪套 provider。切换控件由「引擎」标签 + `lan-llm` / `wan-llm` 两枚按钮组成，按钮上只显示 provider 标识，不重复内网/外网字样，也不再附带"仅新会话生效"之类的说明文字：
 
-- **内网**（`lan-llm`，默认）：`http://192.168.3.123:8080/v1`，在家/局域网内使用，低延迟。
-- **外网**（`wan-llm`）：`https://dashenzhiyan.com/v1`，外出/公网使用，约 1 Mbps。
+- **`lan-llm`**（默认，内网）：`http://192.168.3.123:8080/v1`，在家/局域网内使用，低延迟。
+- **`wan-llm`**（外网）：`https://dashenzhiyan.com/v1`，外出/公网使用，约 1 Mbps。
 
 选择结果写入全局配置，后端据此拼接模型 id 的 provider 前缀（`<provider>/<modelID>`，见 §5）；两套 provider 的模型清单一致，切换网络不改模型名后半段。**生效规则**：只对切换后新建的会话生效；正在执行的会话仍用切换前的 provider，不被打断（每任务新会话、失败重跑也新会话，见 §8）。因全局单任务 worker 串行，同一时刻只有一个会话在跑，切换网络不会造成两个会话混用不同 provider。
 
@@ -68,7 +68,7 @@ UI 顶部常驻一个全局切换项「opencode 调用网络」，二选一，�
 |---|---|---|
 | 1 | 选择任务类型：需求分析 / 方案调研 / 系统运维 / 软件开发 / 项目测试 / 资料审核 | `meta.yaml` 的 `task_type` |
 | 2 | **必须**选择项目文件夹作为工作目录；支持多选，第一个为主工作目录，其余只读参考；未指定则阻止下一步。主目录非 git 仓库时自动 `git init` 建本地仓库（不联网、不建远端）；**本步即建任务 worktree 分支**（见 §4.1） | `00-task-setup.md` |
-| 3 | 填写任务设定：仅补充 opencode 的额外设定，不覆盖全局；「opencode 调用网络」是全局设定（§2.1），不在此处重复选择 | `00-task-setup.md` 补充段 |
+| 3 | 填写任务设定：仅补充 opencode 的额外设定，不覆盖全局；「引擎」是全局设定（§2.1），不在此处重复选择 | `00-task-setup.md` 补充段 |
 | 4 | 输入文字 + 任意数量附件（图片、视频等） | `inputs/`、`inputs/manifest.md` |
 | 5 | 提交任务，任务书由流水线的步骤 A 生成（Ornith）；本步只收集输入，不生成任务书 | `meta.yaml`、`inputs/` |
 
@@ -144,7 +144,7 @@ UI 顶部常驻一个全局切换项「opencode 调用网络」，二选一，�
 
 ## 5. 模型与调度
 
-四模型在 opencode 中有两套平行 provider，模型名后半段相同：`lan-llm`（内网 `http://192.168.3.123:8080/v1`，低延迟）与 `wan-llm`（外网 `https://dashenzhiyan.com/v1`，~1 Mbps）。调用标识的 provider 前缀由**全局设定「opencode 调用网络」**决定，表中记为 `<provider>`。
+四模型在 opencode 中有两套平行 provider，模型名后半段相同：`lan-llm`（内网 `http://192.168.3.123:8080/v1`，低延迟）与 `wan-llm`（外网 `https://dashenzhiyan.com/v1`，~1 Mbps）。调用标识的 provider 前缀由**全局设定「引擎」**决定，表中记为 `<provider>`。
 
 | 角色 | 模型 | 模型 ID（后段） | qie-ai 底座 | 生命周期 |
 |---|---|---|---|---|
@@ -158,7 +158,7 @@ UI 顶部常驻一个全局切换项「opencode 调用网络」，二选一，�
 
 调度约束：
 
-- 全局单任务队列，不并发；底座只用 `llamacpp` / `strata hy4` / `strata inkling`，`qie_ai` 只切底座，模型由 opencode 的 `providerID/modelID` 指定。每次模型调用显式携带模型标识：`providerID` 取全局设定「opencode 调用网络」（`lan-llm` / `wan-llm`），`modelID` 随步骤取对应底座承载的模型（A=hy4-flash-sq-128、B=Qwen4-35B-A3B-BF16、C=inkling-2-mini-sq-20、D=Qwen3.8-27B-UD-Q8_K_XL），配对见上表。
+- 全局单任务队列，不并发；底座只用 `llamacpp` / `strata hy4` / `strata inkling`，`qie_ai` 只切底座，模型由 opencode 的 `providerID/modelID` 指定。每次模型调用显式携带模型标识：`providerID` 取全局设定「引擎」（`lan-llm` / `wan-llm`），`modelID` 随步骤取对应底座承载的模型（A=hy4-flash-sq-128、B=Qwen4-35B-A3B-BF16、C=inkling-2-mini-sq-20、D=Qwen3.8-27B-UD-Q8_K_XL），配对见上表。
 - **底座切换是独立串行步骤**：`qie_ai` 切换经局域网 `:8099` 由后端直接发起，**不经 opencode 会话**；四底座互斥，每次切换 = 改自启 + 整机重启（27–55 s，含服务加载）。切换期间不发起其他调用，**必须等 `qie_ai` 返回（目标底座 active、就绪判定通过）才继续下一步**。
 - 每次调用前写 `step` 记录，调用后写产物路径与判定；Windows 部署启停封装为统一接口，异常也必须停止。
 - 模型标识、底座映射、启停命令、超时全部放配置，不写死在流程代码里。
@@ -278,7 +278,7 @@ required_changes: |
 
 `start.sh` 手动执行：
 
-1. 环境自检：qie-ai 底座就绪、所选全局网络（内网/外网）端点可达、推理机空闲（两路叠加）、小模型、Ornith 启停命令。
+1. 环境自检：qie-ai 底座就绪、所选引擎（lan-llm/wan-llm）端点可达、推理机空闲（两路叠加）、小模型、Ornith 启停命令。
 2. 不满足：中文提示并退出，不启动服务、不开前端。
 3. 满足：后台持久化启动后端（不随终端关闭），日志写文件。
 4. 轮询端口就绪后，拉起 Tauri Shell（或浏览器）访问 `http://127.0.0.1:<port>?token=<token>`。
@@ -289,7 +289,7 @@ required_changes: |
 | 检查项 | 方法 | 不通过处理 |
 |---|---|---|
 | qie-ai 底座就绪 | `qie_ai status`：解析 `conflicts`、`ports.8080`、`units.*.active`。**只判断底座切换/端口/单元是否就绪，不判断推理忙闲**——该端点不含任何会话或请求状态 | 有冲突或端口/单元异常 → 退出 |
-| 全局网络设定可达 | 按 `opencode.network` 校验所选 provider 的推理端点能连通（内网 `192.168.3.123:8080` / 外网 `dashenzhiyan.com:443`），用带鉴权的最小请求探活；外网注意隧道假活（有连接但 HTTP 0 字节，见推理机运维文档 §10.2） | 所选网络不可达 → 提示换网络或退出 |
+| 全局引擎设定可达 | 按 `opencode.network` 校验所选 provider 的推理端点能连通（内网 `192.168.3.123:8080` / 外网 `dashenzhiyan.com:443`），用带鉴权的最小请求探活；外网注意隧道假活（有连接但 HTTP 0 字节，见推理机运维文档 §10.2） | 所选引擎不可达 → 提示切换或退出 |
 | 推理机空闲 | 两路叠加判定（opencode 运行中会话 + 推理机物理状态），见 §9.2.1；**不用 `qie_ai status`** | 任一判忙或判定失败 → 退出 |
 | 小模型 | 配置中的健康检查端点（当前 `8090/v1/models`） | 不可达 → 退出 |
 | Ornith | 校验启停命令已配置 | 未配置 → 人工介入 |
@@ -309,8 +309,14 @@ required_changes: |
 ### 9.3 Tauri 2 Shell
 
 - Windows 用系统 WebView2（已装 `158.0.4370.61`），macOS 用 WKWebView，Linux 用 WebKitGTK。
-- **无边框皮肤窗口**：无系统标题栏、托盘、默认窗口按钮；启动即最大化；科幻风格、异形窗口按平台验证透明与自绘能力。
-- Shell 只负责窗口生命周期。自定义关闭按钮：点击 / Alt+F4 → Rust 捕获 `CloseRequested` → `api.prevent_close()` → 前端弹二次确认，选项为**仅退出界面（后端继续）/ 退出并停止后端（WS 优雅停止）/ 取消**。
+- **无边框皮肤窗口**：无系统标题栏、托盘、系统窗口按钮。窗口以隐藏方式创建，前端首帧就绪后**先最大化再显示**，避免启动瞬间闪现默认尺寸白窗。
+- **自绘窗口控制**：左侧导航栏底部竖排三枚图标按钮（无文字）——最小化、最大化/还原、退出；退出用电源图标并以危险色区分。
+- **窗口标题固定**为 `LZY AGENTIC`，不随页面内路由或详情切换变化；顶栏面包屑固定显示「// 天枢座舱」，同样不随入口切换。
+- **单实例**：重复启动不新开窗口，而是唤醒（还原+置前）已有窗口后让新进程退出。
+- Shell 只负责窗口生命周期。关闭按钮 / Alt+F4 → Rust 捕获 `CloseRequested` → `api.prevent_close()` → 前端弹二次确认，选项为**仅退出界面（后端继续）/ 退出并停止后端 / 取消**。
+- 确认关窗走 `destroy()`（不触发 `CloseRequested`，避免"关闭→再拦截"死循环）；页面尚未就绪（未加载/加载失败）时直接放行关闭，防止卡死。
+- **退出并停止后端**：注入脚本 `POST /api/shutdown`，后端先返回响应、再对自身发 SIGTERM 优雅退出，脚本随即关窗；停止失败也关窗。
+- 无边框下的拖拽区只挂在顶栏左右两栏与品牌区，双击顶栏空白处切换最大化/还原，避免拖动吞掉控件点击。
 - 浏览器兜底保留 `beforeunload` + 后端可恢复。备选壳 Wails 3；不采用 Electron / Neutralinojs / pywebview / Qt WebEngine。
 
 ---
@@ -349,7 +355,7 @@ SQLite 默认 `~/.local/share/lzy-agentic/workbench.db`（可用 `XDG_DATA_HOME`
 
 | 配置键 | 说明 |
 |---|---|
-| `opencode.network` | 全局设定「opencode 调用网络」：`lan`（内网 `lan-llm`，默认）/ `wan`（外网 `wan-llm`）；决定模型 id 的 provider 前缀 |
+| `opencode.network` | 全局设定「引擎」：`lan`（内网 `lan-llm`，默认）/ `wan`（外网 `wan-llm`）；决定模型 id 的 provider 前缀 |
 | `models.*` | 各角色的模型名后半段 + qie-ai 底座映射（provider 前缀由 `opencode.network` 拼出） |
 | `inference.session_probe` | 路 A：opencode 会话判定（经 SDK 连 `49374` 读运行中会话），含 serve 端口与超时 |
 | `inference.physical_probe.ssh_host` | 路 B：推理机 SSH 目标（如 `zxw@192.168.3.123`） |
@@ -377,7 +383,7 @@ SQLite 默认 `~/.local/share/lzy-agentic/workbench.db`（可用 `XDG_DATA_HOME`
 - 单任务串行；流水线严格按序，任一阻塞即终止任务（`aborted`），不自动重试；归档由人工发起，不属自动流程。
 - 模型之间只通过 MD 文件传递上下文，不依赖隐式会话状态；不引入视觉解析模型，附件图片/视频只登记路径。
 - 模型提问统一走列表框；Ornith 无工具能力，执行期工具能力只属 opencode 且受 permission 白名单约束。
-- 不做托盘通知；Tauri Shell 无边框自绘，仅保留自定义关闭按钮。
+- 不做托盘通知；Tauri Shell 无边框自绘，窗口控制（最小化 / 最大化还原 / 退出）全部由页面按钮承担。
 - 保险柜仅占位，细节待定；不引入 v2 的 observer / supervisor / 干预模块。
 
 ---
