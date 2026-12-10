@@ -1,0 +1,99 @@
+"""SQLite 索引层。只做索引、状态与查询；事实来源是产物 MD + git。"""
+from __future__ import annotations
+
+import sqlite3
+import threading
+from contextlib import contextmanager
+from typing import Any, Iterator
+
+from .config import settings
+
+_local = threading.local()
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS task (
+    id           TEXT PRIMARY KEY,
+    title        TEXT NOT NULL,
+    type         TEXT NOT NULL,
+    cwd          TEXT NOT NULL,
+    ref_dirs     TEXT NOT NULL DEFAULT '',
+    worktree_path TEXT,
+    branch       TEXT,
+    base_branch  TEXT,
+    storage_dir  TEXT,
+    model_config TEXT,
+    status       TEXT NOT NULL DEFAULT 'draft',
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS step (
+    id         TEXT PRIMARY KEY,
+    task_id    TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    model      TEXT,
+    status     TEXT NOT NULL DEFAULT 'pending',
+    input_paths TEXT,
+    output_path TEXT,
+    verdict    TEXT,
+    commit_sha TEXT,
+    started_at TEXT,
+    ended_at   TEXT
+);
+CREATE TABLE IF NOT EXISTS artifact (
+    id      TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL,
+    step_id TEXT,
+    path    TEXT NOT NULL,
+    kind    TEXT,
+    sha256  TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS event (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id TEXT,
+    level   TEXT NOT NULL DEFAULT 'info',
+    message TEXT NOT NULL,
+    ts      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_step_task ON step(task_id);
+CREATE INDEX IF NOT EXISTS idx_artifact_task ON artifact(task_id);
+CREATE INDEX IF NOT EXISTS idx_event_task ON event(task_id);
+"""
+
+
+def _connect() -> sqlite3.Connection:
+    settings.ensure_dirs()
+    conn = sqlite3.connect(str(settings.db_path), check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+
+def get_conn() -> sqlite3.Connection:
+    conn = getattr(_local, "conn", None)
+    if conn is None:
+        conn = _connect()
+        _local.conn = conn
+    return conn
+
+
+@contextmanager
+def tx() -> Iterator[sqlite3.Connection]:
+    conn = get_conn()
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+
+def init_db() -> None:
+    conn = get_conn()
+    conn.executescript(SCHEMA)
+    conn.commit()
+
+
+def row_to_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:
+    return dict(row) if row is not None else None

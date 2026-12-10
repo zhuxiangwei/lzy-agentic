@@ -23,7 +23,7 @@ WSL 任务工作台：把需求整理成任务书，组织多个本地模型做�
 - [Web UI 架构](docs/web-ui-feasibility.md)
 - [浏览器壳选型](docs/browser-shell-research.md)
 - [基础设施模块](docs/infrastructure-module.md)
-- [历史方案](docs/workplan.md)
+- [Shell 构建与对接契约](docs/gui-shell.md)
 
 ## 仓库
 

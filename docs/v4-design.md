@@ -3,7 +3,7 @@
 > 日期：2026-12-11
 > 仓库：https://github.com/zhuxiangwei/lzy-agentic.git
 > 状态：**已进入实施**（后端 `backend/`、前端 `web/`、Tauri 2 Shell `gui/` 均已落地）
-> 权威文档：本文汇总并取代 `v3-design.md`、`web-ui-feasibility.md`、`browser-shell-research.md`、`infrastructure-module.md` 的决策；细节可回看这些文档。
+> 权威文档：本文汇总并取代 `web-ui-feasibility.md`、`browser-shell-research.md`、`infrastructure-module.md` 的决策；细节可回看这些文档。
 > 维护原则：**覆盖式更新，不追加**。文档永远只保留当前现状，变更直接改写原文、不叠加"变更记录/历史版本"章节；演进过程交给 git 历史追溯，避免文档膨胀失真。
 
 ---

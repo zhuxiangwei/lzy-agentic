@@ -1,0 +1,161 @@
+"""FastAPI 应用：静态托管 web/、token 校验、任务 REST、WebSocket 事件。
+
+仅监听 127.0.0.1；所有 HTTP/WS 请求需带 token（查询参数或 X-LZY-Token 头）。
+"""
+from __future__ import annotations
+
+import json
+import os
+import signal
+import time
+from typing import Any
+
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from . import tasks
+from .config import settings
+from .db import init_db
+from .events import hub
+
+app = FastAPI(title="LZY Agentic", docs_url=None, redoc_url=None)
+
+
+# ── token 校验 ────────────────────────────────────────────────
+def _token_from(request_or_ws: Any) -> str:
+    # 查询参数优先（前端 URL ?token=），其次请求头
+    qp = getattr(request_or_ws, "query_params", None)
+    if qp is not None:
+        t = qp.get("token")
+        if t:
+            return t
+    # WebSocket 没有 headers 时的兜底交给调用方；HTTP 走 headers
+    headers = getattr(request_or_ws, "headers", None)
+    if headers is not None:
+        return headers.get("x-lzy-token", "")
+    return ""
+
+
+@app.middleware("http")
+async def auth_middleware(request: Request, call_next):
+    path = request.url.path
+    # 静态资源与根页面不拦截（页面自身带 token 供后续 API 调用）；API 一律校验
+    if not path.startswith("/api/"):
+        return await call_next(request)
+    if _token_from(request) != settings.token:
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    return await call_next(request)
+
+
+# ── 生命周期 ─────────────────────────────────────────────────
+@app.on_event("startup")
+async def _startup() -> None:
+    init_db()
+
+
+# ── 数据模型 ─────────────────────────────────────────────────
+class TaskCreate(BaseModel):
+    title: str
+    type: str
+    cwd: str
+    ref_dirs: list[str] = []
+
+
+# ── REST ─────────────────────────────────────────────────────
+@app.get("/api/health")
+async def health() -> dict[str, Any]:
+    return {"status": "ok", "service": "lzy-agentic", "version": "0.1.0"}
+
+
+@app.get("/api/tasks")
+async def api_list_tasks(status: str | None = None) -> dict[str, Any]:
+    return {"tasks": tasks.list_tasks(status)}
+
+
+@app.post("/api/tasks")
+async def api_create_task(body: TaskCreate) -> dict[str, Any]:
+    try:
+        return tasks.create_task(body.title, body.type, body.cwd, body.ref_dirs)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/api/tasks/{task_id}")
+async def api_task_detail(task_id: str) -> dict[str, Any]:
+    detail = tasks.task_detail(task_id)
+    if not detail:
+        raise HTTPException(status_code=404, detail="task not found")
+    return detail
+
+
+@app.post("/api/tasks/{task_id}/status")
+async def api_set_status(task_id: str, body: dict[str, str]) -> dict[str, Any]:
+    try:
+        updated = tasks.set_status(task_id, body.get("status", ""), body.get("note"))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if not updated:
+        raise HTTPException(status_code=404, detail="task not found")
+    return updated
+
+
+@app.delete("/api/tasks/{task_id}")
+async def api_delete_task(task_id: str) -> dict[str, Any]:
+    return {"deleted": tasks.delete_task(task_id)}
+
+
+@app.post("/api/shutdown")
+async def api_shutdown(background: BackgroundTasks) -> dict[str, Any]:
+    """前端「退出并停止后端」：先返回响应，再延迟给自身进程发 SIGTERM 优雅退出。
+
+    延迟是为了让本响应的数据先送到前端（前端随后关窗），避免连接被提前中断。
+    """
+
+    def _terminate() -> None:
+        time.sleep(0.4)
+        try:
+            os.kill(os.getpid(), signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+
+    # 在响应返回后执行，不阻塞本请求。
+    background.add_task(_terminate)
+    return {"ok": True, "note": "shutting down"}
+
+
+# ── WebSocket ────────────────────────────────────────────────
+@app.websocket("/ws")
+async def ws_endpoint(ws: WebSocket) -> None:
+    if _token_from(ws) != settings.token:
+        await ws.close(code=4401)
+        return
+    await hub.connect(ws)
+    try:
+        await ws.send_text(json.dumps({"type": "hello", "ts": ""}, ensure_ascii=False))
+        while True:
+            msg = await ws.receive_text()  # 保持连接；控制命令后续接入
+            try:
+                data = json.loads(msg)
+            except ValueError:
+                data = {}
+            if data.get("type") == "ping":
+                await ws.send_text(json.dumps({"type": "pong"}, ensure_ascii=False))
+    except WebSocketDisconnect:
+        await hub.disconnect(ws)
+    except Exception:
+        await hub.disconnect(ws)
+
+
+# ── 静态托管（放最后，避免覆盖 /api 与 /ws）──────────────────
+if settings.web_dir.exists():
+    app.mount("/", StaticFiles(directory=str(settings.web_dir), html=True), name="web")
+
+
+@app.get("/favicon.ico")
+async def favicon() -> FileResponse:
+    icon = settings.web_dir / "favicon.ico"
+    if icon.exists():
+        return FileResponse(icon)
+    raise HTTPException(status_code=404)

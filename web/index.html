@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LZY // AGENTIC — 天枢座舱</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="starfield" aria-hidden="true">
+    <div class="space-layer layer-deep" data-depth="0.3"></div>
+    <div class="space-layer layer-galaxy" data-depth="0.6">
+      <img class="galaxy-img" src="assets/galaxy.webp" alt="">
+    </div>
+    <div class="space-layer layer-planet" data-depth="1">
+      <img class="planet-img planet-back" src="assets/planet-back.webp" alt="">
+      <img class="planet-img planet-body" src="assets/planet-body.webp" alt="">
+      <div class="planet-clouds"><div class="clouds-inner"></div></div>
+      <div class="planet-glow"></div>
+      <img class="planet-img planet-front" src="assets/planet-front.webp" alt="">
+      <img class="planet-moon" src="assets/moon.webp" alt="">
+    </div>
+    <canvas id="star-canvas"></canvas>
+    <div class="orbit orbit-a"></div>
+    <div class="orbit orbit-b"></div>
+    <div class="scan-veil"></div>
+  </div>
+
+  <div class="app-shell">
+    <aside class="nav-rail" aria-label="一级导航">
+      <div class="rail-brand" title="LZY Agentic">
+        <div class="brand-mark">
+          <span class="brand-core"></span>
+          <span class="brand-ring brand-ring-a"></span>
+          <span class="brand-ring brand-ring-b"></span>
+        </div>
+        <span class="rail-brand-text">LZY</span>
+      </div>
+
+      <nav class="rail-nav">
+        <button class="rail-item is-active" data-route="tasks" type="button" aria-label="任务">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+          <span>任务</span>
+        </button>
+        <button class="rail-item" data-route="infra" type="button" aria-label="基础设施">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg>
+          <span>基础设施</span>
+        </button>
+        <button class="rail-item" data-route="vault" type="button" aria-label="保险柜">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="12" cy="12" r="4"/><path d="M12 12v4M12 8v1"/></svg>
+          <span>保险柜</span>
+        </button>
+      </nav>
+
+      <div class="rail-footer">
+        <div class="rail-pulse" title="后端连接正常"><span></span></div>
+        <button class="rail-item rail-item-compact" data-action="win-minimize" type="button" aria-label="最小化" title="最小化">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>
+          
+        </button>
+        <button class="rail-item rail-item-compact" data-action="win-maximize" type="button" aria-label="最大化/还原" title="最大化 / 还原">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="1"/></svg>
+          
+        </button>
+        <button class="rail-item rail-item-compact rail-item-exit" data-action="close-request" type="button" aria-label="退出" title="退出">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9"/><path d="M7.5 6.5a7 7 0 1 0 9 0"/></svg>
+          
+        </button>
+      </div>
+    </aside>
+
+    <div class="app-main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="crumb"><span class="crumb-sep">//</span><span id="crumb-current">天枢座舱</span></div>
+        </div>
+
+        <div class="topbar-right">
+          <div class="network-control" role="group" aria-label="引擎">
+            <span class="network-label">引擎</span>
+            <div class="segmented">
+              <button class="seg is-active" data-network="lan" type="button"><span class="seg-dot"></span><em>lan-llm</em></button>
+              <button class="seg" data-network="wan" type="button"><span class="seg-dot"></span><em>wan-llm</em></button>
+            </div>
+          </div>
+          <div class="status-chip status-ok"><i></i>推理机 空闲</div>
+          <div class="status-chip status-ok"><i></i>qie-ai 就绪</div>
+        </div>
+      </header>
+
+      <main id="view-root" class="view-root" tabindex="-1"></main>
+    </div>
+  </div>
+
+  <div id="modal-root"></div>
+  <div id="toast-root" class="toast-root" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

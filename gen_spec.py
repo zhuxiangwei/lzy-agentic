@@ -2,9 +2,9 @@
 """lzy-agentic 文档编译器：把自然语言需求编译成可执行规划文档（Markdown）。
 
 默认调用 Ornith（OpenAI 兼容接口，127.0.0.1:8094）；可用 LZY_PLANNER_URL 覆盖地址。
-用法：
-    uv run python workbench/gen_spec.py 需求.txt -o 任务书.md
-    echo "做一个登录页" | uv run python workbench/gen_spec.py -o 任务书.md
+用法（仓库根目录）：
+    python3 gen_spec.py 需求.txt -o 任务书.md
+    echo "做一个登录页" | python3 gen_spec.py -o 任务书.md
 """
 
 from __future__ import annotations

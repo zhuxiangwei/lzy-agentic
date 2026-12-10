@@ -8,7 +8,7 @@
 
 ## 结论
 
-**可行，且比 WSLg 桌面 UI 更合适。** 核心流程以最新版 `docs/v3-design.md` 为准；Web 化只替换 UI 层：从 Tkinter 换成浏览器前端 + 后端 HTTP/WebSocket 服务，状态机、MD 产物和模型调度规则不用因 UI 改变。
+**可行，且比 WSLg 桌面 UI 更合适。** 核心流程以最新版 `docs/v4-design.md` 为准；Web 化只替换 UI 层：从 Tkinter 换成浏览器前端 + 后端 HTTP/WebSocket 服务，状态机、MD 产物和模型调度规则不用因 UI 改变。
 
 ---
 
@@ -143,7 +143,7 @@ WSL 后端服务（Python）
 | 五步向导 | UI 层重写为 Web 表单，字段和产物不变 |
 | 任务列表 | 从 Tkinter 列表改为 Web 列表，新增实时状态列 |
 | MD 中间产物 | 不变 |
-| 模型调度与核心流程 | 以最新版 `docs/v3-design.md` 为准，UI 改变不影响流程 |
+| 模型调度与核心流程 | 以最新版 `docs/v4-design.md` 为准，UI 改变不影响流程 |
 | 人工介入 | 改为页面展示报告 + 按钮操作 |
 | 二进制打包 | 后端不需要；前端 Tauri Shell 单独打包，见 `docs/browser-shell-research.md` |
 | 基础设施管理 | 新增一级入口，详见 `docs/infrastructure-module.md` |
