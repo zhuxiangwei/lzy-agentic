@@ -1,0 +1,14 @@
+{
+  "name": "lzy-agentic-shell",
+  "version": "0.1.0",
+  "private": true,
+  "description": "LZY Agentic 的 Windows 桌面壳（Tauri 2，系统 WebView2）",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "icons": "python3 scripts/gen_icons.py"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

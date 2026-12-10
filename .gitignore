@@ -5,3 +5,6 @@ dist/
 sessions/*.json
 sessions/*.md
 .env
+
+# 后端运行时数据（日志、PID、token、SQLite）
+backend/data/
