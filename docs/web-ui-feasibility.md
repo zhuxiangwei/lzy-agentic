@@ -38,15 +38,14 @@ WSL 后端服务（Python）
     ├─ HTTP：任务 CRUD / 文件选择器 / URL 登记
     ├─ WebSocket（主通道）：实时事件 + 控制命令
     ├─ File Explorer：基于 Linux 路径的只读目录/文件浏览
-    ├─ v3 状态机 + MD 产物
+    ├─ 状态机 + MD 产物 + git 痕迹数据库
     └─ 模型适配层
          ├─ qie-ai：只切换底座（llamacpp / strata hy4 / strata inkling；ComfyUI 短剧业务暂不纳入）
-         ├─ opencode：按 config 中的 providerID/modelID 指定具体模型
-         ├─ Windows 部署：Ornith / qwen 3 VL（按需启停）
-         └─ opencode：执行任务书
+         ├─ opencode：内外网双 provider（lan-llm / wan-llm）+ providerID/modelID 指定模型
+         └─ Windows 部署：Ornith（按需启停）
 ```
 
-模型分工已核实：`qie_ai` 只负责粗粒度切换推理底座；四个具体模型的标识在 `/home/zxw/.config/opencode/opencode.jsonc` 中，分别是 `local-llm/hy4-flash-sq-128`、`local-llm/Qwen4-35B-A3B-BF16`、`local-llm/inkling-2-mini-sq-20`、`local-llm/Qwen3.8-27B-UD-Q8_K_XL`。其中两个 Qwen 模型都走 `llamacpp` 底座，Hy4 与 Inkling 分别走 `strata hy4` / `strata inkling`。调用时直接指定模型标识，不在业务代码里重复造模型名。
+模型分工已核实：`qie_ai` 只负责粗粒度切换推理底座；四个具体模型在 opencode 中有内外两套平行 provider——`lan-llm`（内网）/ `wan-llm`（外网），模型名后半段相同，provider 前缀由全局设定「opencode 调用网络」决定，详见权威文档 `docs/v4-design.md` §5、§2.1。两个 Qwen 模型走 `llamacpp` 底座，Hy4 与 Inkling 分别走 `strata hy4` / `strata inkling`。调用时直接指定模型标识，不在业务代码里重复造模型名。
 
 ---
 
@@ -103,20 +102,21 @@ WSL 后端服务（Python）
 
 提供 `start.sh`，由用户在 WSL 终端手动执行：
 
-1. **环境自检**：检查 Windows 侧小模型与推理机是否健在、是否空闲；不满足则打印中文提示并直接退出，不启动服务、不开浏览器。
-2. **启动后端**：前台运行服务，日志直接输出到当前终端，方便观察和 Ctrl+C 停止。
+1. **环境自检**：qie-ai 底座就绪、所选全局网络（内网/外网）端点可达、推理机空闲（两路叠加）、小模型、Ornith 启停命令；不满足则打印中文提示并直接退出，不启动服务、不开浏览器。
+2. **启动后端**：后台持久化启动服务（不随终端关闭），日志写文件。
 3. **等待就绪**：轮询本地端口，确认服务可访问。
-4. **打开前端**：从 WSL 调起 Windows 上的 Tauri Shell（或普通浏览器兜底）访问 `http://127.0.0.1:<port>`。
-5. **停止**：关闭终端或 Ctrl+C 即停止后端；前端断开不丢失任务状态，重启后可恢复。
+4. **打开前端**：从 WSL 调起 Windows 上的 Tauri Shell（或普通浏览器兜底）访问 `http://127.0.0.1:<port>?token=<token>`。
+5. **停止**：关闭终端不影响后端；停止须显式操作（Shell 的"退出并停止后端"或命令行）；前端断开不丢失任务状态，重启后可恢复。
 
 自检项目：
 
 | 检查项 | 方法 | 不通过处理 |
 |---|---|---|
-| qie-ai 底座 | `qie_ai status`：解析 `conflicts`、`ports.8080`、`units.*.active` | 有冲突或端口/单元异常 → 提示退出 |
-| 推理机空闲 | opencode 服务会话列表中无运行中会话；如接口不可用则退回 qie-ai 状态判断 | 有任务在跑 → 提示退出 |
-| Windows 小模型 | 配置中的健康检查端点（如 `http://127.0.0.1:8090/v1/models`，当前实测 200） | 不可达 → 提示退出 |
-| Windows 侧 Ornith / qwen 3 VL | 只校验启停命令已配置，不要求当前运行（按需启停） | 未配置 → 提示退出 |
+| qie-ai 底座就绪 | `qie_ai status`：解析 `conflicts`、`ports.8080`、`units.*.active`，只判断底座就绪、不判断忙闲 | 有冲突或端口/单元异常 → 提示退出 |
+| 全局网络设定可达 | 按 `opencode.network` 探活所选 provider 端点（内网 `192.168.3.123:8080` / 外网 `dashenzhiyan.com:443`），外网注意隧道假活 | 所选网络不可达 → 提示换网络或退出 |
+| 推理机空闲 | 两路叠加（opencode 运行中会话经 SDK + 推理机物理状态经 SSH 读 faex1 的 `gpu_busy_percent` 连续采样），不用 `qie_ai status`；详见 `v4-design.md` §9.2.1 | 任一判忙或判定失败 → 提示退出 |
+| 小模型 | 配置中的健康检查端点（如 `http://127.0.0.1:8090/v1/models`，当前实测 200） | 不可达 → 提示退出 |
+| Windows 侧 Ornith | 只校验启停命令已配置，不要求当前运行（按需启停） | 未配置 → 提示退出 |
 
 ### 6. 浏览器误关闭的应对
 
