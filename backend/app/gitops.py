@@ -205,3 +205,34 @@ def archive_task(info: WorktreeInfo, project_root: str | Path) -> dict:
     result["released"] = True
     return result
 
+
+def discard_worktree(project_root: str | Path, task_id: str) -> dict[str, Any]:
+    """删除任务时丢弃 worktree 与分支（不归档、不留交付）。
+
+    与 archive 的区别：不交付、不合并，只清理。tag 保留（痕迹不删）。
+    失败不抛错，返回状态供调用方提示。
+    """
+    project_root = Path(project_root).resolve()
+    worktree = settings.data_dir / "worktrees" / task_id
+    branch = branch_name(task_id)
+    result = {"worktree_removed": False, "branch_deleted": False}
+    try:
+        _run(["worktree", "remove", "--force", str(worktree)], project_root)
+        result["worktree_removed"] = True
+    except GitError:
+        pass
+    try:
+        _run(["branch", "-D", branch], project_root)
+        result["branch_deleted"] = True
+    except GitError:
+        pass
+    # worktree 目录仍残留时兜底删除
+    if worktree.exists():
+        import shutil
+        try:
+            shutil.rmtree(worktree, ignore_errors=True)
+            result["worktree_removed"] = True
+        except OSError:
+            pass
+    return result
+

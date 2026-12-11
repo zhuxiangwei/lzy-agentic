@@ -137,7 +137,10 @@ async def api_set_status(task_id: str, body: dict[str, str]) -> dict[str, Any]:
 
 @app.delete("/api/tasks/{task_id}")
 async def api_delete_task(task_id: str) -> dict[str, Any]:
-    return {"deleted": tasks.delete_task(task_id)}
+    try:
+        return tasks.delete_task(task_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
 
 
 @app.post("/api/tasks/{task_id}/archive")
@@ -191,13 +194,13 @@ async def api_taskbook(task_id: str) -> dict[str, Any]:
 
 @app.post("/api/tasks/{task_id}/run")
 async def api_run_task(task_id: str) -> dict[str, Any]:
-    """启动执行阶段（§7）：后台 worker 跑，HTTP 不阻塞。"""
+    """按当前状态续跑流水线（§7）：方案阶段起方案+执行，执行阶段起执行→终审。"""
     from . import pipeline
 
     if not tasks.get_task(task_id):
         raise HTTPException(status_code=404, detail="task not found")
     try:
-        pipeline.worker.start_execution(task_id)
+        pipeline.worker.start_resume(task_id)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
     return {"started": True, "task_id": task_id}

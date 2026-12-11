@@ -227,12 +227,26 @@ def set_status(task_id: str, status: str, note: str | None = None) -> dict[str, 
     return get_task(task_id)
 
 
-def delete_task(task_id: str) -> bool:
+def delete_task(task_id: str) -> dict[str, Any]:
+    """删除任务：清 worktree/分支（痕迹 tag 保留），再删库记录。"""
+    from . import gitops
+
+    task = get_task(task_id)
+    if not task:
+        return {"deleted": False, "error": "任务不存在"}
+    if task["status"] not in ("draft", "aborted", "done"):
+        raise ValueError(f"任务运行中（{task['status']}），先终止再删除")
+    cleanup = {"worktree_removed": False, "branch_deleted": False}
+    try:
+        cleanup = gitops.discard_worktree(task["cwd"], task_id)
+    except gitops.GitError:
+        pass
     with tx() as conn:
-        cur = conn.execute("DELETE FROM task WHERE id=?", (task_id,))
-        conn.execute("DELETE FROM step WHERE task_id=?", (task_id,))
         conn.execute("DELETE FROM artifact WHERE task_id=?", (task_id,))
-    return cur.rowcount > 0
+        conn.execute("DELETE FROM step WHERE task_id=?", (task_id,))
+        cur = conn.execute("DELETE FROM task WHERE id=?", (task_id,))
+        deleted = cur.rowcount > 0
+    return {"deleted": deleted, **cleanup}
 
 
 def task_detail(task_id: str) -> dict[str, Any] | None:

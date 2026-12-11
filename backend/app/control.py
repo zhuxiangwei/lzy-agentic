@@ -1,13 +1,14 @@
-"""WS 控制命令骨架（§8）：前端动作 → 后端分发处理。
+"""WS 控制命令（§8）：前端动作 → 后端分发处理。
 
 协议：前端经 WS 发 {type: "control", action, task_id, payload}，
 后端处理后回 {type: "control_ack", action, task_id, ok, ...}。
 
 动作：
-- abort            终止任务（→ aborted）
+- abort            终止任务（中断会话 → aborted）
 - archive          发起归档（仅 done）
-- confirm_taskbook 确认任务书（→ plan_dual，骨架：真实推进待流水线）
-- answer_question  回答模型提问（骨架：真实转发待 opencode SDK）
+- confirm_taskbook 确认任务书（→ plan_dual，启动方案流水线）
+- answer_question  回答模型提问：opencode 提问走 SDK reply，
+                   任务书提问（request_id 前缀 tbq-）走重新生成
 """
 from __future__ import annotations
 
@@ -37,15 +38,19 @@ async def _confirm_taskbook(task_id: str, payload: dict[str, Any]) -> dict[str, 
 
 
 async def _answer_question(task_id: str, payload: dict[str, Any]) -> dict[str, Any]:
-    """回答模型提问（§7.2）：WS 收到答案 → 调 opencode SDK reply。"""
+    """回答模型提问（§7.2）：区分任务书提问（重新生成）与 opencode 提问（SDK reply）。"""
     from . import pipeline
 
-    if payload.get("reject"):
-        return pipeline.worker.reject_question(payload.get("request_id"))
+    request_id = str(payload.get("request_id") or "")
     answer = payload.get("answer")
     if answer is None or (isinstance(answer, str) and not answer.strip()):
         raise ValueError("回答不能为空")
-    return pipeline.worker.answer_question(answer, payload.get("request_id"))
+    # 任务书提问：request_id 形如 tbq-<task_id>，走重新生成
+    if request_id.startswith("tbq-"):
+        return pipeline.worker.answer_taskbook(str(answer))
+    if payload.get("reject"):
+        return pipeline.worker.reject_question(request_id or None)
+    return pipeline.worker.answer_question(answer, request_id or None)
 
 
 ACTIONS: dict[str, Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]] = {

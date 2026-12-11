@@ -258,7 +258,9 @@
       '<div class="head-actions">' +
       '<button class="btn btn-primary btn-sm" data-action="gen-taskbook"' + (t.status !== "draft" ? " disabled" : "") + '>生成任务书</button>' +
       '<button class="btn btn-primary btn-sm" data-action="confirm-taskbook"' + (t.status !== "taskbook_review" ? " disabled" : "") + '>确认任务书</button>' +
+      '<button class="btn btn-sm" data-action="run-task"' + (["plan_dual","plan_merge","plan_confirm","execution_A","review_B","revise_B","review_C","final_review_D"].indexOf(t.status) >= 0 ? "" : " disabled") + '>继续执行</button>' +
       '<button class="btn btn-danger btn-sm" data-action="abort-task"' + (t.status === "done" || t.status === "aborted" ? " disabled" : "") + '>终止任务</button>' +
+      '<button class="btn btn-sm" data-action="delete-task"' + (["draft","aborted","done"].indexOf(t.status) < 0 ? " disabled" : "") + '>删除任务</button>' +
       '<button class="btn btn-primary btn-sm" data-action="archive"' + (t.status !== "done" ? " disabled" : "") + '>归档任务</button>' +
       "</div></div></div>";
 
@@ -484,7 +486,7 @@
     if (w.step === 5) {
       // 附件登记（本地路径/URL 只登记），需求正文单列
       var atts = w.attachments.map(function (a) {
-        return { kind: a.kind || "文件", path: a.path || a.name || "", note: a.note || "" };
+        return { kind: a.kind || "文件", path: a.value || a.path || "", note: "" };
       });
       var payload = {
         title: w.text.trim().slice(0, 28) + (w.text.trim().length > 28 ? "…" : ""),
@@ -646,6 +648,65 @@
     openModal(h, "modal-sm");
   }
 
+  // 附件选择器（§3.1）：真实列目录，选文件/目录登记为附件
+  var attach = { kind: "文件", path: "", parent: null, entries: [], loading: false, error: "" };
+
+  function attachBrowse(path) {
+    attach.loading = true; attach.error = "";
+    renderAttachPicker();
+    var q = path ? ("?path=" + encodeURIComponent(path)) : "";
+    API.fetch("/api/fs/browse" + q).then(function (d) {
+      attach.loading = false;
+      attach.path = d.path || "";
+      attach.entries = d.entries || [];
+      var p = attach.path.replace(/\/+$/, "");
+      var ix = p.lastIndexOf("/");
+      attach.parent = ix > 0 ? p.slice(0, ix) : (p ? "/" : null);
+      renderAttachPicker();
+    }).catch(function (err) {
+      attach.loading = false; attach.error = "读取失败：" + err.message;
+      renderAttachPicker();
+    });
+  }
+
+  function renderAttachPicker() {
+    var wantDir = attach.kind === "目录";
+    var h = modalHead("ATTACHMENT / PICK", "选择" + attach.kind);
+    h += '<div class="modal-body"><div style="display:flex;gap:8px;margin-bottom:10px">' +
+      '<button class="btn btn-ghost btn-sm" data-action="attach-up"' + (attach.parent ? "" : " disabled") + '>← 上级</button>' +
+      '<code style="flex:1;font-size:11px">' + esc(attach.path || "") + "</code></div>" +
+      '<div class="fs-list" style="max-height:46vh;overflow:auto">';
+    if (attach.loading) h += '<div class="fs-row"><span class="fs-meta">加载中…</span></div>';
+    else if (attach.error) h += '<div class="fs-row"><span class="fs-meta" style="color:#e07a5f">' + esc(attach.error) + "</span></div>";
+    else {
+      // 目录模式：可进入子目录；文件模式：目录进入、文件可选中
+      attach.entries.forEach(function (f) {
+        var isDir = f.kind === "dir";
+        var act = isDir ? "attach-enter" : (wantDir ? "noop" : "attach-pick");
+        h += '<div class="fs-row" data-action="' + act + '" data-path="' + esc(f.path) + '">' +
+          '<span class="fs-kind">' + (isDir ? "D" : "F") + '</span><span class="fs-name">' + esc(f.name) +
+          '</span><span class="fs-meta">' + esc(f.meta || "") + "</span></div>";
+      });
+    }
+    h += "</div>";
+    if (wantDir) {
+      h += '<div class="inline-note" style="margin-top:10px"><span>i</span><span>目录模式：进入目标目录后点下方按钮登记整个目录。</span></div>';
+    }
+    h += '</div><div class="modal-foot"><button class="btn" data-action="modal-close">取消</button>';
+    if (wantDir) {
+      h += '<button class="btn btn-primary" data-action="attach-pick-dir"' + (attach.path ? "" : " disabled") +
+           '>登记此目录</button>';
+    }
+    h += "</div>";
+    openModal(h, "modal-sm");
+  }
+
+  function openAttachPicker(kind) {
+    attach = { kind: kind || "文件", path: "", parent: null, entries: [], loading: false, error: "" };
+    renderAttachPicker();
+    attachBrowse("/home/zxw");
+  }
+
   function openUrlModal() {
     var h = modalHead("ATTACHMENT / URL", "粘贴 URL 登记为附件");
     h += '<div class="modal-body"><div class="field"><label for="url-input">URL</label>' +
@@ -653,6 +714,40 @@
       '<div id="url-error" class="field-error"></div></div>' +
       '<div class="modal-foot"><button class="btn" data-action="modal-close">取消</button>' +
       '<button class="btn btn-primary" data-action="url-confirm">登记</button></div>';
+    openModal(h, "modal-sm");
+  }
+
+  // 删除任务二次确认（不可逆：worktree/分支清理，tag 保留）
+  function openDeleteConfirm() {
+    var t = state.taskDetail;
+    var name = t ? t.title : state.taskView;
+    var h = modalHead("DESTRUCTIVE ACTION / DELETE", "删除任务");
+    h += '<div class="modal-body"><div class="inline-note" style="border-color:#7a2f3f"><span>!</span><span>' +
+      "将删除任务 <b>" + esc(name) + "</b> 的 worktree、分支与数据库记录。git tag 保留（痕迹可追溯），但任务不可恢复。" +
+      "</span></div></div>" +
+      '<div class="modal-foot"><button class="btn" data-action="modal-close">取消</button>' +
+      '<button class="btn btn-danger" data-action="delete-confirm">确认删除</button></div>';
+    openModal(h, "modal-sm");
+  }
+
+  // 登记工具（§10）：真实表单 → POST /api/infra/tools
+  function openAddTool() {
+    var h = modalHead("INFRA / REGISTER", "登记开发工具");
+    h += '<div class="modal-body">' +
+      '<div class="field"><label for="tool-cat">分类</label><select class="input" id="tool-cat">' +
+      CATEGORIES.filter(function (c) { return c !== "全部"; }).map(function (c) {
+        return '<option value="' + esc(c) + '">' + esc(c) + "</option>";
+      }).join("") + "</select></div>" +
+      '<div class="field"><label for="tool-name">名称</label><input class="input" id="tool-name" placeholder="如 Node.js"></div>' +
+      '<div class="field"><label for="tool-path">路径</label><div style="display:flex;gap:8px">' +
+      '<input class="input" id="tool-path" placeholder="/usr/bin/node" style="flex:1">' +
+      '<button class="btn btn-sm" data-action="tool-pick-path">浏览</button></div></div>' +
+      '<div class="field"><label for="tool-ver">版本检测命令（可选）</label><input class="input" id="tool-ver" placeholder="node -v"></div>' +
+      '<div class="field"><label for="tool-check">安装检测命令（可选）</label><input class="input" id="tool-check" placeholder="command -v node"></div>' +
+      '<div class="field"><label for="tool-notes">备注（可选）</label><input class="input" id="tool-notes" placeholder=""></div>' +
+      '<div id="tool-error" class="field-error"></div></div>' +
+      '<div class="modal-foot"><button class="btn" data-action="modal-close">取消</button>' +
+      '<button class="btn btn-primary" data-action="tool-confirm">登记</button></div>';
     openModal(h, "modal-sm");
   }
 
@@ -726,6 +821,23 @@
       case "abort-task":
         sendControl("abort", state.taskView, { note: "人工终止" }, "已请求终止：任务进入 aborted，不自动重试");
         break;
+      case "run-task":
+        toast("已触发：从当前阶段继续流水线");
+        API.fetch("/api/tasks/" + encodeURIComponent(state.taskView) + "/run", { method: "POST" })
+          .then(function () { setTimeout(refreshDetail, 1200); })
+          .catch(function (err) { toast("启动失败：" + err.message, "error"); });
+        break;
+      case "delete-task": openDeleteConfirm(); break;
+      case "delete-confirm":
+        closeModal();
+        if (!state.taskView) break;
+        API.fetch("/api/tasks/" + encodeURIComponent(state.taskView), { method: "DELETE" })
+          .then(function (d) {
+            toast(d.deleted ? "任务已删除（worktree/分支已清理，tag 保留）" : "任务不存在");
+            state.taskView = null; state.taskDetail = null; loadTasks();
+          })
+          .catch(function (err) { toast("删除失败：" + err.message, "error"); });
+        break;
       case "archive": openArchive(); break;
       case "archive-confirm":
         closeModal();
@@ -733,7 +845,12 @@
         if (!state.taskView) { toast("未选中任务", "error"); break; }
         toast("归档中：交付 → 删流转件 → squash 合并 → 推送 → 释放");
         API.fetch("/api/tasks/" + encodeURIComponent(state.taskView) + "/archive", { method: "POST" })
-          .then(function (r) { toast("归档完成"); refreshDetail(); })
+          .then(function (r) {
+            var n = (r && r.result) ? r.result : {};
+            toast("归档完成：交付 " + (n.delivered || []).length + " 件，合并/推送/释放已执行");
+            // 归档后 worktree 已释放，详情不再可用，回到列表
+            state.taskView = null; state.taskDetail = null; loadTasks();
+          })
           .catch(function (err) { toast("归档失败：" + err.message, "error"); });
         break;
       case "ask-question": openQuestion(); break;
@@ -750,7 +867,10 @@
         if (!ans) { toast("请选择一个选项或填写自定义回答", "error"); break; }
         closeModal();
         if (state.qRequest) {
-          sendControl("answer_question", state.qTask, { answer: ans, request_id: state.qRequest }, "回答已回传，opencode 继续");
+          var isTb = String(state.qRequest).indexOf("tbq-") === 0;
+          sendControl("answer_question", state.qTask, { answer: ans, request_id: state.qRequest },
+            isTb ? "已补充信息，正在重新生成任务书" : "回答已回传，opencode 继续");
+          if (isTb) setTimeout(refreshDetail, 1500);
         } else {
           toast("演示模式：未连接真实提问", "warn");
         }
@@ -782,15 +902,25 @@
       case "wiz-submit": wizardNext(); break;
       case "wiz-add-attach":
         if (el.dataset.kind === "URL") openUrlModal();
-        else {
-          state.wizard.attachments.push({ kind: el.dataset.kind, value: el.dataset.kind === "目录" ? "/home/zxw/projects/lzy-agentic/docs" : "/home/zxw/notes.md" });
-          renderWizard();
-        }
+        else openAttachPicker(el.dataset.kind);
         break;
       case "wiz-remove-attach":
         state.wizard.attachments.splice(Number(el.dataset.index), 1);
         renderWizard();
         break;
+      case "attach-up": if (attach.parent) attachBrowse(attach.parent); break;
+      case "attach-enter": attachBrowse(el.dataset.path); break;
+      case "attach-pick":
+        state.wizard.attachments.push({ kind: "文件", value: el.dataset.path });
+        closeModal(); renderWizard();
+        break;
+      case "attach-pick-dir":
+        if (attach.path) {
+          state.wizard.attachments.push({ kind: "目录", value: attach.path });
+          closeModal(); renderWizard();
+        }
+        break;
+      case "noop": break;
       case "url-confirm":
         var url = state.urlDraft.trim();
         if (!url) { var ue = $("#url-error"); if (ue) ue.textContent = "请输入 URL"; return; }
@@ -809,7 +939,32 @@
         });
         toast("批量检测已发起");
         break;
-      case "add-tool": toast("登记表单属于后续实现，本原型展示入口位置", "warn"); break;
+      case "add-tool": openAddTool(); break;
+      case "tool-confirm": {
+        var name = ($("#tool-name") || {}).value || "";
+        var path = ($("#tool-path") || {}).value || "";
+        if (!name.trim() || !path.trim()) {
+          var te = $("#tool-error"); if (te) te.textContent = "名称与路径必填"; break;
+        }
+        var body = {
+          category: ($("#tool-cat") || {}).value || "",
+          name: name.trim(),
+          path: path.trim(),
+          path_kind: /\s/.test(path.trim()) ? "cmd" : (path.trim().indexOf("http") === 0 ? "url" : "file"),
+          version_cmd: (($("#tool-ver") || {}).value || "").trim() || null,
+          check_cmd: (($("#tool-check") || {}).value || "").trim() || null,
+          notes: (($("#tool-notes") || {}).value || "").trim() || null
+        };
+        API.fetch("/api/infra/tools", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body)
+        }).then(function () {
+          closeModal(); loadInfra(); toast("工具已登记：" + body.name);
+        }).catch(function (err) {
+          var te = $("#tool-error"); if (te) te.textContent = "登记失败：" + err.message;
+        });
+        break;
+      }
       case "check-tool":
         (function (id) {
           API.fetch("/api/infra/tools/" + encodeURIComponent(id) + "/check", { method: "POST" }).then(function (d) {

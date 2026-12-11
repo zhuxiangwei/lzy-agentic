@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import json
 import threading
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,7 @@ class PipelineWorker:
         self._session: str | None = None
         self._current_task_id: str = ""
         self._pending_question: dict[str, Any] | None = None
+        self._pending_taskbook_q: dict[str, Any] | None = None
         self.client = OpenCodeClient()
 
     @property
@@ -49,6 +51,19 @@ class PipelineWorker:
     def start_execution(self, task_id: str) -> None:
         """单独启动执行阶段（步骤 C→D），用于方案已就绪后的重跑。"""
         self._spawn(self._run, task_id)
+
+    def start_resume(self, task_id: str) -> None:
+        """按当前状态续跑（断点续跑）：方案阶段→方案+执行，执行阶段→执行。"""
+        task = tasks.get_task(task_id)
+        if not task:
+            raise ValueError("任务不存在")
+        status = task["status"]
+        if status in ("plan_dual", "plan_merge", "plan_confirm"):
+            self._spawn(self._run_after_confirm, task_id)
+        elif status in ("execution_A", "review_B", "revise_B", "review_C", "final_review_D"):
+            self._spawn(self._run, task_id)
+        else:
+            raise ValueError(f"当前状态 {status} 不支持续跑（需先生成/确认任务书）")
 
     def _run_taskbook(self, task_id: str) -> None:
         try:
@@ -104,22 +119,131 @@ class PipelineWorker:
                 step="taskbook_review", model=name,
                 artifact="01-taskbook-review.md", verdict=verdict.verdict)
             if verdict.is_blocking:
-                # 按 §7.2：模型以结构化提问请求补充；此处退化为等人工编辑后重新生成
-                self._ask_or_fallback(task, verdict)
+                # §7.2：阻塞时让 Ornith 输出结构化问题，推 WS 列表框请用户补充
+                self._ask_ornith(task, oc, verdict, book)
         finally:
             oc.stop()  # 用完立即释放（§5：任务书确认后停止）
 
-    def _ask_or_fallback(self, task: dict[str, Any], verdict: Any) -> None:
-        """任务书审核阻塞：按 §7.2 应弹列表框请用户补充。
+    def _ask_ornith(self, task: dict[str, Any], oc: OrnithClient,
+                    verdict: Any, book: str) -> None:
+        """任务书审核阻塞 → Ornith 结构化提问 → WS 列表框（§7.2）。
 
-        当前实现：把阻塞问题落成提示事件，任务停在 taskbook_review，
-        等用户编辑 01-taskbook.md 后重新生成（人工断点）。
+        用户回答走 WS question 事件回传，由 answer_taskbook 重新生成任务书并重审。
         """
-        tasks.record_event(
-            task["id"], "warn",
-            f"任务书审核阻塞：{verdict.reasons[:200] or verdict.error}；"
-            f"请编辑任务书后重新生成，或人工确认",
-            step="taskbook_review", verdict=verdict.verdict)
+        task_id = task["id"]
+        storage = Path(task["storage_dir"])
+        try:
+            raw = oc.chat(self._prompt_ask_supplement(task, verdict, book),
+                          max_tokens=4096)
+            (storage / "01-ask-raw.txt").write_text(raw.strip() + "\n", encoding="utf-8")
+            questions = self._parse_questions(raw)
+        except (OrnithError, ValueError):
+            questions = []
+        # 兜底：Ornith 没给出结构化问题时，用审核结论拼一个问题
+        if not questions:
+            questions = [{
+                "header": "任务书需补充",
+                "question": (verdict.reasons or "任务书信息不足，请补充关键信息")[:600],
+                "options": [
+                    {"label": "我已补充，重新生成", "description": "按补充信息重写任务书并重审"},
+                ],
+            }]
+        self._pending_taskbook_q = {
+            "task_id": task_id,
+            "questions": questions,
+        }
+        (storage / "01-questions.json").write_text(
+            json.dumps(questions, ensure_ascii=False, indent=2), encoding="utf-8")
+        tasks.record_event(task_id, "warn",
+                           f"任务书需补充信息（{len(questions)} 项）",
+                           step="taskbook_question", model=models.model_name("ornith"))
+        hub.emit_sync({
+            "type": "question", "task_id": task_id,
+            "session_id": "", "request_id": f"tbq-{task_id}",
+            "questions": questions,
+        })
+
+    @staticmethod
+    def _parse_questions(raw: str) -> list[dict[str, Any]]:
+        """从 Ornith 输出解析结构化 questions JSON（容忍代码块/前后文字/嵌套）。"""
+        import re
+        text = (raw or "").strip()
+        candidates: list[str] = []
+        # 1) ```json ... ``` 代码块优先
+        for m in re.finditer(r"```(?:json)?[ \t]*\n(.*?)\n[ \t]*```", text, re.S | re.I):
+            candidates.append(m.group(1))
+        # 2) 平衡括号扫描所有顶层 JSON 对象
+        depth, start = 0, -1
+        for i, ch in enumerate(text):
+            if ch == "{":
+                if depth == 0:
+                    start = i
+                depth += 1
+            elif ch == "}":
+                if depth > 0:
+                    depth -= 1
+                    if depth == 0 and start >= 0:
+                        candidates.append(text[start:i + 1])
+        # 3) 兜底整段
+        candidates.append(text)
+
+        for c in candidates:
+            try:
+                data = json.loads(c)
+            except ValueError:
+                continue
+            items = data.get("questions") if isinstance(data, dict) else None
+            if not isinstance(items, list):
+                continue
+            out = []
+            for q in items:
+                if not isinstance(q, dict):
+                    continue
+                opts = q.get("options") or []
+                out.append({
+                    "header": str(q.get("header", ""))[:60],
+                    "question": str(q.get("question", ""))[:1000],
+                    "options": [
+                        {"label": str(o.get("label", o))[:60],
+                         "description": str(o.get("description", ""))[:200]}
+                        for o in opts if isinstance(o, (dict, str))
+                    ],
+                })
+            if out:
+                return out[:5]
+        return []
+
+    def answer_taskbook(self, answer: str) -> dict[str, Any]:
+        """用户补充任务书信息 → 追加到 request 后重新生成任务书（§7.2）。"""
+        q = self._pending_taskbook_q
+        if not q:
+            raise ValueError("当前没有待补充的任务书提问")
+        task_id = q["task_id"]
+        task = tasks.get_task(task_id)
+        if not task:
+            raise ValueError("任务不存在")
+        storage = Path(task["storage_dir"])
+        # 补充信息追加到需求正文，重跑步骤 A
+        req = storage / "inputs" / "request.md"
+        extra = f"\n\n## 用户补充\n\n{answer.strip()}\n"
+        prev = req.read_text(encoding="utf-8") if req.is_file() else ""
+        req.parent.mkdir(parents=True, exist_ok=True)
+        req.write_text(prev.rstrip() + extra + "\n", encoding="utf-8")
+        self._pending_taskbook_q = None
+        tasks.record_event(task_id, "info", "用户补充任务书信息，重新生成",
+                           step="taskbook_answer", model="human")
+        self._spawn(self._rerun_taskbook, task_id)
+        return {"answered": True, "task_id": task_id}
+
+    def _rerun_taskbook(self, task_id: str) -> None:
+        self._current_task_id = task_id
+        try:
+            task = tasks.get_task(task_id)
+            if task:
+                self._taskbook_stage(task)
+        except Exception as exc:
+            tasks.record_event(task_id, "error", f"任务书重生成异常: {exc}")
+            tasks.set_status(task_id, "aborted", f"任务书重生成异常: {exc}")
 
     def confirm_taskbook(self, task_id: str, edited: str | None = None) -> dict[str, Any]:
         """用户确认任务书：可选写入编辑版 → 打 tag taskbook-confirmed → 启动方案流水线。"""
@@ -555,6 +679,18 @@ class PipelineWorker:
             except OSError:
                 return ""
         return _rd(storage / "inputs" / "request.md"), _rd(storage / "inputs" / "manifest.md")
+
+    @staticmethod
+    def _prompt_ask_supplement(task: dict[str, Any], verdict: Any, book: str) -> str:
+        return (
+            "你是任务书审核模型。任务书审核未通过，需要向用户追问补充信息。\n\n"
+            f"审核结论：{verdict.verdict}\n审核意见：\n{verdict.reasons[:1500]}\n\n"
+            f"===== 任务书 =====\n{book[:4000]}\n===== 结束 =====\n\n"
+            "请输出**纯 JSON**（不要代码块、不要解释），格式：\n"
+            '{"questions":[{"header":"短标题","question":"要问的问题",'
+            '"options":[{"label":"选项1","description":"说明"},{"label":"选项2","description":"说明"}]}]}\n'
+            "最多 3 个问题，每个问题 2~3 个选项；选项应能帮助用户快速补充关键信息。"
+        )
 
     @staticmethod
     def _prompt_taskbook(task: dict[str, Any], request_text: str = "",
