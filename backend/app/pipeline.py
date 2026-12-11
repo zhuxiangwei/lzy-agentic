@@ -82,10 +82,9 @@ class PipelineWorker:
             # 生成：读需求 + 附件清单，产出任务书
             book = oc.chat(self._prompt_taskbook(task, request_text, manifest, setup_note))
             (storage / "01-taskbook.md").write_text(book.strip() + "\n", encoding="utf-8")
-            tasks.record_artifact(task_id, str(storage / "01-taskbook.md"),
-                                  kind="MD", step="taskbook_generate")
-            gitops.commit(task["worktree_path"], step="taskbook_generate",
-                          model=name, note="任务书生成版")
+            self._commit_step(task, step="taskbook_generate", model=name,
+                              note="任务书生成版",
+                              artifacts=[str(storage / "01-taskbook.md")])
             gitops.add_tag(task["worktree_path"], task_id, "taskbook-generated")
             tasks.record_event(task_id, "info", "任务书生成完成",
                                step="taskbook_generate", model=name,
@@ -95,11 +94,10 @@ class PipelineWorker:
                 self._prompt_taskbook_review(task, book), max_tokens=8192)
             (storage / "01-taskbook-review.md").write_text(
                 review.strip() + "\n", encoding="utf-8")
-            tasks.record_artifact(task_id, str(storage / "01-taskbook-review.md"),
-                                  kind="MD", step="taskbook_review")
             verdict = parse_verdict(review)
-            gitops.commit(task["worktree_path"], step="taskbook_review",
-                          model=name, verdict=verdict.verdict, note="任务书审核")
+            self._commit_step(task, step="taskbook_review", model=name,
+                              verdict=verdict.verdict, note="任务书审核",
+                              artifacts=[str(storage / "01-taskbook-review.md")])
             tasks.record_event(
                 task_id, "info" if not verdict.is_blocking else "warn",
                 f"任务书审核结论 {verdict.verdict}",
@@ -131,13 +129,13 @@ class PipelineWorker:
         if task["status"] not in ("taskbook_review",):
             raise ValueError(f"当前状态 {task['status']} 不可确认任务书")
         storage = Path(task["storage_dir"])
+        arts = None
         if edited is not None and edited.strip():
             (storage / "01-taskbook.md").write_text(edited.strip() + "\n",
                                                     encoding="utf-8")
-            tasks.record_artifact(task_id, str(storage / "01-taskbook.md"),
-                                  kind="MD", step="taskbook_confirm")
-        gitops.commit(task["worktree_path"], step="taskbook_confirm",
-                      model="human", note="用户确认任务书")
+            arts = [str(storage / "01-taskbook.md")]
+        self._commit_step(task, step="taskbook_confirm", model="human",
+                          note="用户确认任务书", artifacts=arts)
         gitops.add_tag(task["worktree_path"], task_id, "taskbook-confirmed")
         tasks.record_event(task_id, "info", "任务书已确认，进入方案流水线",
                            step="taskbook_confirm", model="human")
@@ -179,7 +177,9 @@ class PipelineWorker:
             model = models.switch_model(role)
             self._run_model(worktree, model, self._prompt_plan(task, book, role),
                             storage / out)
-            gitops.commit(worktree, step="plan_dual", model=name, note=f"方案 {role}")
+            self._commit_step(task, step="plan_dual", model=name,
+                              note=f"方案 {role}",
+                              artifacts=[str(storage / out)])
 
         # B2：C 融合
         tasks.set_status(task_id, "plan_merge", "C 融合方案")
@@ -189,8 +189,9 @@ class PipelineWorker:
         merged = self._run_model(worktree, model, self._prompt_merge(task),
                                  storage / "12-plan-merged.md")
         verdict = parse_verdict(merged)
-        gitops.commit(worktree, step="plan_merge", model=models.model_name("C"),
-                      verdict=verdict.verdict, note="融合方案")
+        self._commit_step(task, step="plan_merge", model=models.model_name("C"),
+                          verdict=verdict.verdict, note="融合方案",
+                          artifacts=[str(storage / "12-plan-merged.md")])
         tasks.record_event(
             task_id, "info" if not verdict.should_abort else "error",
             f"融合结论 {verdict.verdict} / 分歧 {verdict.divergence}",
@@ -212,8 +213,9 @@ class PipelineWorker:
                                    self._prompt_confirm_plan(task, role),
                                    storage / out)
             v = parse_verdict(text)
-            gitops.commit(worktree, step="plan_confirm", model=name,
-                          verdict=v.verdict, note=f"复核 {role}")
+            self._commit_step(task, step="plan_confirm", model=name,
+                              verdict=v.verdict, note=f"复核 {role}",
+                              artifacts=[str(storage / out)])
             tasks.record_event(
                 task_id, "info" if not v.is_blocking else "error",
                 f"{role} 复核结论 {v.verdict}",
@@ -234,10 +236,9 @@ class PipelineWorker:
             f"# 任务终止报告\n\n终止于 {step}：{verdict.verdict}\n"
             f"分歧：{verdict.divergence}\n\n{verdict.reasons}\n",
             encoding="utf-8")
-        tasks.record_artifact(task_id, str(storage / "90-report.md"),
-                              kind="MD", step=step)
-        gitops.commit(task["worktree_path"], step=step,
-                      model="", verdict=verdict.verdict, note="终止报告")
+        self._commit_step(task, step=step, model="",
+                          verdict=verdict.verdict, note="终止报告",
+                          artifacts=[str(storage / "90-report.md")])
         tasks.record_event(task_id, "error", f"任务终止：{verdict.verdict}",
                            step=step, artifact="90-report.md",
                            verdict=verdict.verdict)
@@ -351,13 +352,30 @@ class PipelineWorker:
         if not content.strip():
             content = "".join(chunks).strip()
         out_path.write_text((content or "（无输出）") + "\n", encoding="utf-8")
-        # 登记产物到索引表，供前端详情页列出（§11）
-        tasks.record_artifact(self._current_task_id, str(out_path), kind="MD")
+        # 产物登记由调用方经 _commit_step 统一完成（关联到 step）
         try:
             self.client.delete_session(sid)
         except OpenCodeError:
             pass
         return content
+
+    def _commit_step(self, task: dict[str, Any], *, step: str, model: str = "",
+                     verdict: str = "", note: str = "",
+                     artifacts: list[str] | None = None,
+                     revise_round: int | None = None) -> str:
+        """统一收尾：commit + 登记 step + 登记产物（§4.1/§11）。
+
+        返回 commit sha；step 记录带 commit_sha，产物关联到该 step。
+        """
+        worktree = task["worktree_path"]
+        sha = gitops.commit(worktree, step=step, model=model, verdict=verdict,
+                            revise_round=revise_round, note=note)
+        rec = tasks.record_step(task["id"], step, model=model, verdict=verdict or None,
+                                commit_sha=sha,
+                                output_path=(artifacts[0] if artifacts else None))
+        for rel in artifacts or []:
+            tasks.record_artifact(task["id"], rel, kind="MD", step=rec["id"])
+        return sha
 
     def _execution_stage(self, task: dict[str, Any]) -> None:
         task_id = task["id"]
@@ -371,8 +389,9 @@ class PipelineWorker:
         model = models.switch_model("A")
         self._run_model(worktree, model, self._prompt_exec(task),
                         storage / "20-execution.md")
-        gitops.commit(worktree, step="execution_A", model=name,
-                      verdict="PASS", note="执行产物")
+        self._commit_step(task, step="execution_A", model=name,
+                          verdict="PASS", note="执行产物",
+                          artifacts=[str(storage / "20-execution.md")])
         gitops.add_tag(worktree, task_id, "executed")
         tasks.record_event(task_id, "info", "A 执行完成",
                            step="execution_A", model=name,
@@ -393,6 +412,9 @@ class PipelineWorker:
         review_md = self._run_model(worktree, model, self._prompt_review_B(task),
                                     storage / "21-review-qwen4.md")
         verdict = parse_verdict(review_md)
+        self._commit_step(task, step="review_B", model=name,
+                          verdict=verdict.verdict, note="B 审核",
+                          artifacts=[str(storage / "21-review-qwen4.md")])
         tasks.record_event(task_id, "info", f"B 审核结论 {verdict.verdict}",
                            step="review_B", model=name,
                            artifact="21-review-qwen4.md", verdict=verdict.verdict)
@@ -403,8 +425,9 @@ class PipelineWorker:
                                step="revise_B", model=name)
             self._run_model(worktree, model, self._prompt_revise_B(task),
                             storage / "20-execution.md")
-            gitops.commit(worktree, step="revise_B", model=name,
-                          verdict="PASS", note="revise#1")
+            self._commit_step(task, step="revise_B", model=name,
+                              verdict="PASS", note="revise#1", revise_round=1,
+                              artifacts=[str(storage / "20-execution.md")])
             tasks.record_event(task_id, "info", "B 修正完成",
                                step="revise_B", model=name,
                                artifact="20-execution.md", verdict="PASS")
@@ -424,6 +447,9 @@ class PipelineWorker:
         review_md = self._run_model(worktree, model, self._prompt_review_C(task),
                                     storage / "22-review-inkling.md")
         verdict = parse_verdict(review_md)
+        self._commit_step(task, step="review_C", model=name,
+                          verdict=verdict.verdict, note="C 复核",
+                          artifacts=[str(storage / "22-review-inkling.md")])
         tasks.record_event(task_id, "info", f"C 复核结论 {verdict.verdict}",
                            step="review_C", model=name,
                            artifact="22-review-inkling.md", verdict=verdict.verdict)
@@ -432,10 +458,9 @@ class PipelineWorker:
             (storage / "90-report.md").write_text(
                 f"# 任务终止报告\n\nC 复核未通过：{verdict.verdict}\n\n"
                 f"{verdict.reasons}\n", encoding="utf-8")
-            tasks.record_artifact(task_id, str(storage / "90-report.md"),
-                                  kind="MD", step="review_C")
-            gitops.commit(worktree, step="review_C", model=name,
-                          verdict=verdict.verdict, note="C 复核未通过")
+            self._commit_step(task, step="review_C", model=name,
+                              verdict=verdict.verdict, note="C 复核未通过",
+                              artifacts=[str(storage / "90-report.md")])
             tasks.record_event(task_id, "error", f"C 复核未通过：{verdict.verdict}",
                                step="review_C", model=name, verdict=verdict.verdict)
             tasks.set_status(task_id, "aborted", "C 复核未通过")
@@ -467,6 +492,9 @@ class PipelineWorker:
         review_md = self._run_model(worktree, model, prompt,
                                     storage / "30-final-review-27b.md")
         verdict = parse_verdict(review_md)
+        self._commit_step(task, step="final_review_D", model=name,
+                          verdict=verdict.verdict, note="终审",
+                          artifacts=[str(storage / "30-final-review-27b.md")])
         tasks.record_event(task_id, "info", f"D 终审结论 {verdict.verdict}",
                            step="final_review_D", model=name,
                            artifact="30-final-review-27b.md", verdict=verdict.verdict)

@@ -45,7 +45,12 @@ launch_shell() {
   fi
 }
 
-# 2) 已在运行则直接报告并拉起壳子
+# 2) 环境自检（§9.1）：不通过则不启动服务、不开前端
+echo "[自检] 检查运行环境…"
+if ! python3 "$ROOT/backend/preflight.py"; then
+  exit 1
+fi
+# 3) 已在运行则直接报告并拉起壳子
 if [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
   echo "后端已在运行 (PID $(cat "$PID_FILE"))"
   echo "URL: $URL"
@@ -53,14 +58,14 @@ if [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
   exit 0
 fi
 
-# 3) 后台启动（脱离终端）
+# 4) 后台启动（脱离终端）
 export LZY_TOKEN="$TOKEN" LZY_PORT="$PORT" LZY_HOST="$HOST"
 cd "$ROOT"
 nohup python3 -m uvicorn backend.app.main:app --host "$HOST" --port "$PORT" \
   >> "$LOG" 2>&1 &
 echo $! > "$PID_FILE"
 
-# 4) 等待就绪（最多 15s）
+# 5) 等待就绪（最多 15s）
 for i in $(seq 1 30); do
   code=$(curl -s -o /dev/null -w '%{http_code}' -m 1 "http://$HOST:$PORT/api/health?token=$TOKEN" 2>/dev/null)
   if [ "$code" = "200" ]; then

@@ -42,6 +42,37 @@ def record_event(task_id: str | None, level: str, message: str, *,
     return event
 
 
+def record_step(task_id: str, name: str, *, model: str = "", status: str = "done",
+                output_path: str | None = None, verdict: str | None = None,
+                commit_sha: str | None = None,
+                step_id: str | None = None) -> dict[str, Any]:
+    """登记流水线步骤（§11）。同 task+name 多轮（如 revise#N）用 step_id 区分。
+
+    返回该 step 行；调用方拿 id 供 record_artifact 关联。
+    """
+    sid = step_id or _uid("s")
+    ts = _now()
+    with tx() as conn:
+        row = conn.execute(
+            "SELECT id FROM step WHERE id=?", (sid,)
+        ).fetchone()
+        if row:
+            conn.execute(
+                "UPDATE step SET status=?, output_path=?, verdict=?, commit_sha=?, ended_at=? "
+                "WHERE id=?",
+                (status, output_path, verdict, commit_sha, ts, sid))
+        else:
+            conn.execute(
+                "INSERT INTO step(id,task_id,name,model,status,input_paths,output_path,"
+                "verdict,commit_sha,started_at,ended_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (sid, task_id, name, model, status, None, output_path, verdict,
+                 commit_sha, ts, ts),
+            )
+    return {"id": sid, "task_id": task_id, "name": name, "model": model,
+            "status": status, "output_path": output_path, "verdict": verdict,
+            "commit_sha": commit_sha}
+
+
 def record_artifact(task_id: str, path: str, kind: str = "MD",
                     step: str | None = None) -> dict[str, Any]:
     """登记产物（幂等：同任务同路径重复登记则更新 sha256 与时间）。"""

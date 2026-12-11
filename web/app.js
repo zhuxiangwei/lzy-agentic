@@ -159,8 +159,9 @@
     execution_A: 4, review_B: 5, revise_B: 5, review_C: 6, final_review_D: 7, done: 8, aborted: 0
   };
 
-  function badge(status) {
-    var b = STATUS_UI[status] || ["badge-draft", status || "—"];
+  function pad2(n) { return String(n).padStart(2, "0"); }
+
+  function badge(status) {    var b = STATUS_UI[status] || ["badge-draft", status || "—"];
     return '<span class="badge ' + b[0] + '">' + b[1] + "</span>";
   }
 
@@ -212,11 +213,25 @@
       '<div class="head-actions"><button class="btn" data-action="refresh">刷新状态</button>' +
       '<button class="btn btn-primary" data-action="new-task">＋ 新建任务</button></div></div>';
 
+    // 统计卡片：从真实任务数据计算（§2 任务列表概览）
+    var RUNNING = ["plan_dual", "plan_merge", "plan_confirm", "execution_A",
+                   "review_B", "revise_B", "review_C", "final_review_D"];
+    var WAITING = ["taskbook_review"];
+    var running = tasks.filter(function (t) { return RUNNING.indexOf(t.status) >= 0; });
+    var waiting = tasks.filter(function (t) { return WAITING.indexOf(t.status) >= 0; });
+    var today = new Date().toISOString().slice(0, 10);
+    var doneToday = tasks.filter(function (t) {
+      return t.status === "done" && (t.updated_at || "").slice(0, 10) === today;
+    });
+    var doneAll = tasks.filter(function (t) { return t.status === "done"; });
+    var runningFoot = running.length
+      ? ((STATUS_UI[running[0].status] || [])[1] || running[0].status)
+      : "空闲";
     h += '<div class="stat-grid">' +
-      '<div class="panel stat-card"><div class="stat-label">运行中</div><div class="stat-value">01</div><div class="stat-foot">执行 A · hy4-flash</div></div>' +
-      '<div class="panel stat-card c-amber"><div class="stat-label">等待人工</div><div class="stat-value">01</div><div class="stat-foot">任务书确认 / 模型提问</div></div>' +
-      '<div class="panel stat-card c-green"><div class="stat-label">今日完成</div><div class="stat-value">03</div><div class="stat-foot">终审通过，待归档</div></div>' +
-      '<div class="panel stat-card c-violet"><div class="stat-label">痕迹锚点</div><div class="stat-value">18</div><div class="stat-foot">tag · 跨 4 个任务</div></div></div>';
+      '<div class="panel stat-card"><div class="stat-label">运行中</div><div class="stat-value">' + pad2(running.length) + '</div><div class="stat-foot">' + esc(runningFoot) + '</div></div>' +
+      '<div class="panel stat-card c-amber"><div class="stat-label">等待人工</div><div class="stat-value">' + pad2(waiting.length) + '</div><div class="stat-foot">任务书确认 / 模型提问</div></div>' +
+      '<div class="panel stat-card c-green"><div class="stat-label">今日完成</div><div class="stat-value">' + pad2(doneToday.length) + '</div><div class="stat-foot">终审通过，待归档</div></div>' +
+      '<div class="panel stat-card c-violet"><div class="stat-label">已完成</div><div class="stat-value">' + pad2(doneAll.length) + '</div><div class="stat-foot">共 ' + tasks.length + ' 个任务</div></div></div>';
 
     h += '<div class="panel"><div class="panel-head"><h3>任务列表</h3><span class="panel-note">TOTAL ' + tasks.length + " · 点击行进入详情</span></div>" +
       '<table class="task-table"><thead><tr><th>任务</th><th>类型</th><th>流水线</th><th>状态</th><th>更新时间</th><th></th></tr></thead><tbody>';
@@ -261,7 +276,7 @@
       '<button class="btn btn-sm" data-action="ask-question">模型提问 · 列表框</button></div><ul class="timeline">';
     t.events.slice().reverse().forEach(function (e) {
       h += '<li class="level-' + (e.level || "info") + '"><div class="tl-top"><span class="tl-time">' + esc((e.ts || "").slice(11, 19) || e.ts) +
-        '</span><span class="tl-model"></span></div><div class="tl-msg">' + esc(e.message) + "</div></li>";
+        '</span><span class="tl-model">' + esc(e.model || "") + "</span></div><div class=\"tl-msg\">" + esc(e.message) + "</div></li>";
     });
     h += "</ul></div>";
 
@@ -275,7 +290,21 @@
     h += "</ul></div>" +
       '<div class="panel verdict-card"><div class="verdict-line"><span class="eyebrow" style="margin:0">当前判定</span><span class="verdict-value">' +
       esc(lastVerdict(t)) + '</span></div><div class="verdict-reason">' +
-      "判定协议：PASS / MINOR / MAJOR / REJECT。MAJOR、REJECT 或 blocking: true 立即终止任务，不做模型间仲裁。</div></div></div></div>";
+      "判定协议：PASS / MINOR / MAJOR / REJECT。MAJOR、REJECT 或 blocking: true 立即终止任务，不做模型间仲裁。</div></div>";
+
+    // 步骤记录（§11）：每步的模型、判定、commit sha
+    var steps = (t.steps || []).filter(function (s) { return s.name; });
+    if (steps.length) {
+      h += '<div class="panel" style="margin-top:14px"><div class="panel-head"><h3>步骤记录</h3>' +
+        '<span class="panel-note">' + steps.length + " 步 · git 锚定</span></div>" +
+        '<table class="task-table"><thead><tr><th>步骤</th><th>模型</th><th>判定</th><th>commit</th></tr></thead><tbody>';
+      steps.forEach(function (s) {
+        h += "<tr><td>" + esc(s.name) + "</td><td>" + esc(s.model || "—") + "</td><td>" +
+          esc(s.verdict || "—") + '</td><td class="task-id">' + esc((s.commit_sha || "").slice(0, 8) || "—") + "</td></tr>";
+      });
+      h += "</tbody></table></div>";
+    }
+    h += "</div></div>";   // 关右列 + detail-grid
     return h;
   }
 
