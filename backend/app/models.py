@@ -11,8 +11,12 @@ import subprocess
 import time
 from typing import Any
 
-# provider 前缀由全局设定（引擎）决定，这里默认内网 lan-llm（§5）
-PROVIDER = "lan-llm"
+from .config import settings
+
+# provider 由全局网络设定决定（§2.1）：lan-llm 内网 / wan-llm 外网，默认内网
+def current_provider() -> str:
+    net = settings.load_runtime().get("network", "lan-llm")
+    return net if net in ("lan-llm", "wan-llm") else "lan-llm"
 
 # §5 模型表：角色 → 模型 ID 后段 / qie-ai 底座 / 事件用名
 # ornith 走 Windows 侧 OpenAI 兼容 API，不经 opencode、不切底座，仅用于取名。
@@ -56,7 +60,7 @@ def switch_model(role: str) -> dict[str, str]:
         raise ValueError(f"未知模型角色: {role}")
     cfg = MODELS[role]
     ensure_base(cfg["base"])
-    return {"id": cfg["id"], "providerID": PROVIDER}
+    return {"id": cfg["id"], "providerID": current_provider()}
 
 
 def model_name(role: str) -> str:

@@ -158,6 +158,11 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .status-chip { display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 11px; color: var(--muted); background: rgba(255,255,255,0.02); white-space: nowrap; }
 .status-chip i { width: 6px; height: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); }
 .status-warn i { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+/* 状态芯片三态（§9.2 自检）：data-state 由 status 轮询更新 */
+.status-chip[data-state="ok"] i { background: var(--green); box-shadow: 0 0 8px var(--green); }
+.status-chip[data-state="busy"] i { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+.status-chip[data-state="unknown"] i { background: var(--muted); box-shadow: 0 0 6px rgba(255,255,255,0.2); }
+.status-chip[data-state="down"] i { background: var(--red); box-shadow: 0 0 8px var(--red); }
 
 .view-root { flex: 1; overflow: auto; padding: 30px 34px 60px; outline: none; }
 .view-root::-webkit-scrollbar-thumb { background: rgba(126, 186, 230,0.28); }

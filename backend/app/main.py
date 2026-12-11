@@ -61,12 +61,42 @@ class TaskCreate(BaseModel):
     type: str
     cwd: str
     ref_dirs: list[str] = []
+    settings_note: str = ""
+    attachments: list[dict[str, Any]] = []
+    network: str = "lan"
+    request_text: str = ""
 
 
 # ── REST ─────────────────────────────────────────────────────
 @app.get("/api/health")
 async def health() -> dict[str, Any]:
     return {"status": "ok", "service": "lzy-agentic", "version": "0.1.0"}
+
+
+@app.get("/api/status")
+async def api_status() -> dict[str, Any]:
+    """运行状态（§9.2 自检）：qie-ai 就绪、推理机空闲，供顶部状态芯片。"""
+    from . import status as status_probe
+
+    try:
+        return status_probe.snapshot()
+    except Exception as exc:  # 探测失败不 500，降级为未知
+        return {"qie_ready": False, "inference_idle": None, "error": str(exc)}
+
+
+@app.get("/api/settings")
+async def api_get_settings() -> dict[str, Any]:
+    """全局设定（§2.1）：当前网络 provider。"""
+    return settings.load_runtime()
+
+
+@app.put("/api/settings")
+async def api_put_settings(body: dict[str, Any]) -> dict[str, Any]:
+    """更新全局设定；切换网络只影响之后新建的会话。"""
+    net = body.get("network")
+    if net is not None and net not in ("lan-llm", "wan-llm"):
+        raise HTTPException(status_code=400, detail="network 只能是 lan-llm 或 wan-llm")
+    return settings.save_runtime({k: str(v) for k, v in body.items() if v is not None})
 
 
 @app.get("/api/tasks")
@@ -77,7 +107,11 @@ async def api_list_tasks(status: str | None = None) -> dict[str, Any]:
 @app.post("/api/tasks")
 async def api_create_task(body: TaskCreate) -> dict[str, Any]:
     try:
-        return tasks.create_task(body.title, body.type, body.cwd, body.ref_dirs)
+        return tasks.create_task(body.title, body.type, body.cwd, body.ref_dirs,
+                                 settings_note=body.settings_note,
+                                 attachments=body.attachments,
+                                 network=body.network,
+                                 request_text=body.request_text)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 

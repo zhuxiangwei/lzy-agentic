@@ -38,5 +38,36 @@ class Settings:
     def ensure_dirs(cls) -> None:
         cls.data_dir.mkdir(parents=True, exist_ok=True)
 
+    # ── 运行时设定（前端可改、持久化到 data_dir/settings.json） ──
+    @property
+    def runtime_file(self) -> Path:
+        return self.data_dir / "settings.json"
+
+    def load_runtime(self) -> dict[str, str]:
+        """读运行时设定；缺省返回内网 provider（§2.1 默认内网）。"""
+        default = {"network": "lan-llm"}
+        try:
+            import json
+            if self.runtime_file.exists():
+                data = json.loads(self.runtime_file.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    default.update({k: str(v) for k, v in data.items()})
+        except (ValueError, OSError):
+            pass
+        return default
+
+    def save_runtime(self, values: dict[str, str]) -> dict[str, str]:
+        """合并写回运行时设定（只接受已知键）。"""
+        import json
+        allowed = {"network"}
+        cur = self.load_runtime()
+        for k, v in values.items():
+            if k in allowed and v:
+                cur[k] = str(v)
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        self.runtime_file.write_text(
+            json.dumps(cur, ensure_ascii=False, indent=2), encoding="utf-8")
+        return cur
+
 
 settings = Settings()

@@ -73,8 +73,14 @@ class PipelineWorker:
         oc = OrnithClient()
         try:
             oc.ensure_started()
+            # 读需求正文、附件清单与补充设定（§3 向导产物），一并喂给 Ornith
+            request_text, manifest = self._read_inputs(storage)
+            setup_note = ""
+            setup_path = storage / "00-task-setup.md"
+            if setup_path.is_file():
+                setup_note = setup_path.read_text(encoding="utf-8").strip()
             # 生成：读需求 + 附件清单，产出任务书
-            book = oc.chat(self._prompt_taskbook(task))
+            book = oc.chat(self._prompt_taskbook(task, request_text, manifest, setup_note))
             (storage / "01-taskbook.md").write_text(book.strip() + "\n", encoding="utf-8")
             tasks.record_artifact(task_id, str(storage / "01-taskbook.md"),
                                   kind="MD", step="taskbook_generate")
@@ -513,17 +519,37 @@ class PipelineWorker:
 
     # ── 步骤 A：任务书（Ornith，直接返回正文，不写文件） ──
     @staticmethod
-    def _prompt_taskbook(task: dict[str, Any]) -> str:
+    def _read_inputs(storage: Path) -> tuple[str, str]:
+        """读需求正文与附件清单（不存在返回空串）。"""
+        def _rd(p: Path) -> str:
+            try:
+                return p.read_text(encoding="utf-8").strip() if p.is_file() else ""
+            except OSError:
+                return ""
+        return _rd(storage / "inputs" / "request.md"), _rd(storage / "inputs" / "manifest.md")
+
+    @staticmethod
+    def _prompt_taskbook(task: dict[str, Any], request_text: str = "",
+                         manifest: str = "", setup_note: str = "") -> str:
         refs = "、".join(task.get("ref_dirs") or []) or "无"
-        return (
-            f"你是任务书生成模型。请为以下任务撰写一份结构化任务书（Markdown）。\n\n"
-            f"任务标题：{task['title']}\n"
-            f"任务类型：{task['type']}\n"
-            f"工作目录：{task['cwd']}\n"
-            f"参考目录：{refs}\n\n"
-            f"任务书需包含：目标、范围与边界、交付物、约束与风险、验收标准、执行步骤。\n"
-            f"直接输出任务书正文，不要解释、不要写文件名。"
+        parts = [
+            "你是任务书生成模型。请为以下任务撰写一份结构化任务书（Markdown）。\n",
+            f"任务标题：{task['title']}",
+            f"任务类型：{task['type']}",
+            f"工作目录：{task['cwd']}",
+            f"参考目录：{refs}\n",
+        ]
+        if request_text:
+            parts.append(f"===== 任务需求正文 =====\n{request_text}\n===== 需求结束 =====\n")
+        if manifest:
+            parts.append(f"===== 附件清单 =====\n{manifest}\n===== 清单结束 =====\n")
+        if setup_note:
+            parts.append(f"===== opencode 补充设定 =====\n{setup_note}\n")
+        parts.append(
+            "任务书需包含：目标、范围与边界、交付物、约束与风险、验收标准、执行步骤。\n"
+            "直接输出任务书正文，不要解释、不要写文件名。"
         )
+        return "\n".join(parts)
 
     @staticmethod
     def _prompt_taskbook_review(task: dict[str, Any], book: str) -> str:

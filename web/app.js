@@ -453,22 +453,30 @@
     if (w.step === 2 && !w.dirs.length) return wizardError("必须选择至少一个项目文件夹作为工作目录");
     if (w.step === 4 && !w.text.trim()) return wizardError("请填写任务内容");
     if (w.step === 5) {
+      // 附件登记（本地路径/URL 只登记），需求正文单列
+      var atts = w.attachments.map(function (a) {
+        return { kind: a.kind || "文件", path: a.path || a.name || "", note: a.note || "" };
+      });
       var payload = {
         title: w.text.trim().slice(0, 28) + (w.text.trim().length > 28 ? "…" : ""),
         type: (TASK_TYPES.find(function (x) { return x.id === w.type; }) || {}).name || w.type,
         cwd: w.dirs[0],
-        ref_dirs: w.dirs.slice(1)
+        ref_dirs: w.dirs.slice(1),
+        settings_note: w.settings || "",
+        attachments: atts,
+        request_text: w.text.trim(),
+        network: state.network === "wan" ? "wan-llm" : "lan-llm"
       };
       API.fetch("/api/tasks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
-      }).then(function () {
+      }).then(function (d) {
         closeModal();
         state.route = "tasks";
         state.taskView = null;
         loadTasks();
-        toast("任务已提交，进入 taskbook_review");
+        toast("任务已创建（" + (d.id || "") + "），点击「生成任务书」开始流水线");
       }).catch(function (err) {
         wizardError("提交失败：" + err.message);
       });
@@ -633,6 +641,12 @@
       document.querySelectorAll(".seg[data-network]").forEach(function (s) {
         s.classList.toggle("is-active", s.dataset.network === state.network);
       });
+      // 持久化到后端（§2.1）：切换只影响之后新建的会话
+      API.fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ network: state.network === "wan" ? "wan-llm" : "lan-llm" })
+      }).catch(function () {});
       toast("全局网络已切换为 " + (state.network === "lan" ? "内网 lan-llm" : "外网 wan-llm") + "，仅对新建会话生效");
       return;
     }
@@ -926,9 +940,37 @@
     }
   }
 
+  // 运行状态轮询（§9.2）：更新顶部芯片，10s 一次
+  function loadStatus() {
+    API.fetch("/api/status").then(function (s) {
+      var inf = document.getElementById("chip-inference");
+      var qie = document.getElementById("chip-qie");
+      if (inf) {
+        var txt = s.inference_idle === true ? "推理机 空闲"
+          : (s.inference_idle === false ? "推理机 忙" : "推理机 未知");
+        inf.dataset.state = s.inference_idle === true ? "ok" : (s.inference_idle === false ? "busy" : "unknown");
+        inf.querySelector("span").textContent = txt;
+      }
+      if (qie) {
+        qie.dataset.state = s.qie_ready ? "ok" : "down";
+        qie.querySelector("span").textContent = s.qie_ready ? "qie-ai 就绪" : "qie-ai 不可达";
+      }
+    }).catch(function () {});
+  }
+
   initSpaceScene();
   renderApp();          // 先渲染骨架
   loadTasks();          // 拉真实任务（失败则保留空列表）
   loadInfra();          // 拉基础设施工具与操作日志
   API.connect();        // 建立 WS，事件驱动刷新
+  // 读回全局网络设定（§2.1），同步分段控件高亮
+  API.fetch("/api/settings").then(function (d) {
+    state.network = d.network === "wan-llm" ? "wan" : "lan";
+    document.querySelectorAll(".seg[data-network]").forEach(function (s) {
+      s.classList.toggle("is-active", s.dataset.network === state.network);
+    });
+  }).catch(function () {});
+  // 状态芯片：立即拉一次，之后每 10s 刷新
+  loadStatus();
+  setInterval(loadStatus, 10000);
 })();

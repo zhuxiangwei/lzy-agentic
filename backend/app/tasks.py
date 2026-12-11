@@ -73,7 +73,13 @@ def record_artifact(task_id: str, path: str, kind: str = "MD",
 
 
 def create_task(title: str, task_type: str, cwd: str,
-                ref_dirs: list[str] | None = None) -> dict[str, Any]:
+                ref_dirs: list[str] | None = None,
+                settings_note: str = "",
+                attachments: list[dict[str, Any]] | None = None,
+                network: str = "lan",
+                request_text: str = "") -> dict[str, Any]:
+    from pathlib import Path
+
     from . import gitops  # 局部导入，避免与顶层 db/events 模块的加载顺序耦合
 
     if task_type not in TASK_TYPES:
@@ -87,16 +93,66 @@ def create_task(title: str, task_type: str, cwd: str,
         info = gitops.create_worktree(cwd, tid)
     except gitops.GitError as exc:
         raise ValueError(str(exc))
+
+    storage = Path(info.storage_dir)
+    refs = ref_dirs or []
+    # 落盘 meta.yaml（§3 向导产出）：任务类型、目录、网络、时间
+    meta = {
+        "task_id": tid,
+        "title": title,
+        "task_type": task_type,
+        "cwd": str(Path(cwd).resolve()),
+        "ref_dirs": refs,
+        "worktree": str(info.worktree),
+        "branch": info.branch,
+        "base_branch": info.base_branch,
+        "network": network,
+        "created_at": ts,
+    }
+    import yaml
+    (storage / "meta.yaml").write_text(
+        yaml.safe_dump(meta, allow_unicode=True, sort_keys=False), encoding="utf-8")
+
+    # 落盘 00-task-setup.md（§3 步骤 2/3）：目录与补充设定
+    lines = [f"# 任务设定：{title}", "", "## 目录", ""]
+    lines.append(f"- 主工作目录：`{Path(cwd).resolve()}`")
+    for r in refs:
+        lines.append(f"- 参考目录（只读）：`{r}`")
+    lines += ["", "## opencode 补充设定", ""]
+    lines.append(settings_note.strip() if settings_note.strip() else "（未填写，沿用全局设定）")
+    lines += ["", "## 全局网络", "", f"- provider：`{network}`"]
+    (storage / "00-task-setup.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    # 附件清单（§3 步骤 4）：本地路径与 URL 只登记不下载；需求正文单列 request.md
+    atts = attachments or []
+    if atts or request_text.strip():
+        inp = storage / "inputs"
+        inp.mkdir(parents=True, exist_ok=True)
+        if request_text.strip():
+            (inp / "request.md").write_text(
+                f"# 任务需求\n\n{request_text.strip()}\n", encoding="utf-8")
+        mani = ["# 附件清单", "", "| 类型 | 来源 | 备注 |", "|---|---|---|"]
+        if request_text.strip():
+            mani.append("| 需求 | `inputs/request.md` | 任务需求正文 |")
+        for a in atts:
+            mani.append(f"| {a.get('kind', '文件')} | `{a.get('path', '')}` | {a.get('note', '')} |")
+        (inp / "manifest.md").write_text("\n".join(mani) + "\n", encoding="utf-8")
+
     with tx() as conn:
         conn.execute(
             """INSERT INTO task(id,title,type,cwd,ref_dirs,worktree_path,base_branch,
                                  storage_dir,status,created_at,updated_at)
                VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
             (tid, title, task_type, cwd,
-             json.dumps(ref_dirs or [], ensure_ascii=False),
+             json.dumps(refs, ensure_ascii=False),
              str(info.worktree), info.base_branch,
              str(info.storage_dir), "draft", ts, ts),
         )
+    # 初始落盘提交（worktree 建好即有 commit 基线）
+    try:
+        gitops.commit(info.worktree, step="task_setup", model="human", note="任务初始化")
+    except gitops.GitError:
+        pass
     record_event(tid, "info", f"任务已创建：{title}（分支 {info.branch}）")
     return get_task(tid)  # type: ignore[return-value]
 
