@@ -25,37 +25,49 @@ def _uid(prefix: str) -> str:
     return f"{prefix}-{uuid.uuid4().hex[:8]}"
 
 
-def record_event(task_id: str | None, level: str, message: str) -> dict[str, Any]:
+def record_event(task_id: str | None, level: str, message: str, *,
+                 step: str | None = None, model: str | None = None,
+                 artifact: str | None = None, verdict: str | None = None) -> dict[str, Any]:
     ts = _now()
     with tx() as conn:
         cur = conn.execute(
-            "INSERT INTO event(task_id, level, message, ts) VALUES (?,?,?,?)",
-            (task_id, level, message, ts),
+            "INSERT INTO event(task_id, step, model, level, message, artifact, verdict, ts) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            (task_id, step, model, level, message, artifact, verdict, ts),
         )
-        event = {"id": cur.lastrowid, "task_id": task_id, "level": level,
-                 "message": message, "ts": ts}
+        event = {"id": cur.lastrowid, "task_id": task_id, "step": step, "model": model,
+                 "level": level, "message": message, "artifact": artifact,
+                 "verdict": verdict, "ts": ts}
     hub.emit_sync({"type": "event", **event})
     return event
 
 
 def create_task(title: str, task_type: str, cwd: str,
                 ref_dirs: list[str] | None = None) -> dict[str, Any]:
+    from . import gitops  # 局部导入，避免与顶层 db/events 模块的加载顺序耦合
+
     if task_type not in TASK_TYPES:
         raise ValueError(f"未知任务类型: {task_type}")
     if not cwd:
         raise ValueError("工作目录必填")
     tid = _uid("t")
     ts = _now()
-    storage_dir = f"{cwd}/.lzy-agentic/tasks/{tid}"
+    # 建任务专用分支与 worktree，产物落 worktree 内、随分支 commit 留痕（§4.1）
+    try:
+        info = gitops.create_worktree(cwd, tid)
+    except gitops.GitError as exc:
+        raise ValueError(str(exc))
     with tx() as conn:
         conn.execute(
-            """INSERT INTO task(id,title,type,cwd,ref_dirs,storage_dir,status,created_at,updated_at)
-               VALUES (?,?,?,?,?,?,?,?,?)""",
+            """INSERT INTO task(id,title,type,cwd,ref_dirs,worktree_path,base_branch,
+                                 storage_dir,status,created_at,updated_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
             (tid, title, task_type, cwd,
              json.dumps(ref_dirs or [], ensure_ascii=False),
-             storage_dir, "draft", ts, ts),
+             str(info.worktree), info.base_branch,
+             str(info.storage_dir), "draft", ts, ts),
         )
-    record_event(tid, "info", f"任务已创建：{title}")
+    record_event(tid, "info", f"任务已创建：{title}（分支 {info.branch}）")
     return get_task(tid)  # type: ignore[return-value]
 
 
@@ -121,3 +133,34 @@ def task_detail(task_id: str) -> dict[str, Any] | None:
     task["events"] = events
     task["artifacts"] = artifacts
     return task
+
+
+def archive_task(task_id: str) -> dict[str, Any]:
+    """人工发起归档（§4.2）：交付→删流转件→squash 合并→推送→释放。
+
+    仅已结束（done）任务可归档；归档是独立流程，不改任务状态机。
+    """
+    from pathlib import Path
+
+    from . import gitops
+
+    task = get_task(task_id)
+    if not task:
+        raise ValueError("任务不存在")
+    if task["status"] != "done":
+        raise ValueError(f"仅已结束（done）任务可归档，当前状态 {task['status']}")
+    info = gitops.WorktreeInfo(
+        task_id=task_id,
+        branch=gitops.branch_name(task_id),
+        worktree=Path(task["worktree_path"]),
+        storage_dir=Path(task["storage_dir"]),
+        base_branch=task["base_branch"] or "master",
+        created_at=task["created_at"],
+    )
+    result = gitops.archive_task(info, task["cwd"])
+    record_event(
+        task_id, "info",
+        f"归档完成：交付 {result['delivered']}，合并 {result['merged']}，"
+        f"推送 {result['pushed']}，释放 {result['released']}",
+    )
+    return result

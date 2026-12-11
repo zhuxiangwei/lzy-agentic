@@ -106,6 +106,21 @@ async def api_delete_task(task_id: str) -> dict[str, Any]:
     return {"deleted": tasks.delete_task(task_id)}
 
 
+@app.post("/api/tasks/{task_id}/archive")
+async def api_archive_task(task_id: str) -> dict[str, Any]:
+    """人工发起归档（§4.2）：仅已结束（done）任务可归档。"""
+    from . import gitops
+
+    if not tasks.get_task(task_id):
+        raise HTTPException(status_code=404, detail="task not found")
+    try:
+        return tasks.archive_task(task_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except gitops.GitError as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
 @app.post("/api/shutdown")
 async def api_shutdown(background: BackgroundTasks) -> dict[str, Any]:
     """前端「退出并停止后端」：先返回响应，再延迟给自身进程发 SIGTERM 优雅退出。
@@ -142,6 +157,11 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 data = {}
             if data.get("type") == "ping":
                 await ws.send_text(json.dumps({"type": "pong"}, ensure_ascii=False))
+            elif data.get("type") == "control":
+                from . import control
+
+                ack = await control.handle(data)
+                await ws.send_text(json.dumps(ack, ensure_ascii=False))
     except WebSocketDisconnect:
         await hub.disconnect(ws)
     except Exception:

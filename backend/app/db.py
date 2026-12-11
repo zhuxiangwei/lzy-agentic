@@ -51,8 +51,12 @@ CREATE TABLE IF NOT EXISTS artifact (
 CREATE TABLE IF NOT EXISTS event (
     id      INTEGER PRIMARY KEY AUTOINCREMENT,
     task_id TEXT,
+    step    TEXT,
+    model   TEXT,
     level   TEXT NOT NULL DEFAULT 'info',
     message TEXT NOT NULL,
+    artifact TEXT,
+    verdict  TEXT,
     ts      TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_step_task ON step(task_id);
@@ -92,6 +96,11 @@ def tx() -> Iterator[sqlite3.Connection]:
 def init_db() -> None:
     conn = get_conn()
     conn.executescript(SCHEMA)
+    # 老库迁移：event 补流水线字段（新库 SCHEMA 已含，这里只补缺列）
+    existing = {row[1] for row in conn.execute("PRAGMA table_info(event)")}
+    for col in ("step", "model", "artifact", "verdict"):
+        if col not in existing:
+            conn.execute(f"ALTER TABLE event ADD COLUMN {col} TEXT")
     conn.commit()
 
 
