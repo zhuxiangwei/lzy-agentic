@@ -74,10 +74,10 @@ UI 顶栏右侧常驻一个全局切换项「引擎」，与状态芯片同排�
 
 ### 3.1 路径与附件
 
-- 后端提供只读 File Explorer：`GET /api/fs/list?path=...`，前端做面包屑、目录树、搜索、多选。
+- 后端提供只读 File Explorer：`GET /api/fs/browse?path=...`，前端做面包屑、目录树、多选。
 - 路径白名单：`/home/zxw`、`/mnt/c/Users/zxw/Documents`、`/mnt/c/Users/zxw/Downloads`、`/tmp`，可配置；禁止 `..` 与符号链接逃逸。
 - `task.cwd` 必须是用户选定的项目文件夹；产物目录永远不作为工作目录。
-- **不做文件上传，不设大小上限**。附件只通过内置文件管理器多选文件/目录、粘贴 URL 三种方式加入。本地文件传绝对路径登记进 `manifest.md`；URL 按需下载到后端缓存、记录来源，失败转人工。
+- **不做文件上传，不设大小上限**。附件只通过内置文件管理器多选文件/目录、粘贴 URL 三种方式加入。本地文件传绝对路径登记进 `manifest.md`；**URL 原样登记进 `manifest.md`（类型/地址/备注），后端不下载正文**——任务书只依据一手材料（需求文字 + 本地路径清单）规划，不引入 URL 抓取来的二手内容。
 
 ---
 
@@ -259,8 +259,9 @@ required_changes: |
 - **分工**：HTTP 负责 CRUD、文件选择器、URL 登记、静态页（无文件上传端点）；WebSocket 负责实时事件（步骤开始/结束、当前模型、产物路径、判定、错误、终止通知、模型提问列表框）与控制命令（确认任务书、提问回答、终止、发起归档）。事件结构 `{type, task_id, step, model, level, message, artifact, verdict, ts}`。
 - **提问回答的转发关系**：用户在 Web 列表框作答 → WS 控制命令把答案送到后端 → 后端调用 opencode SDK 的 `question/{requestID}/reply` 回复 opencode。WS 只负责"前端到后端"这段，SDK reply 负责"后端到 opencode"那段，二者是上下游、不是两套机制；Ornith 的提问没有 reply API，用户答案作为补充输入重新调用 Ornith（§7.2）。
 - 后台单任务 worker，HTTP 请求不同步等待模型；状态每步落库，页面刷新重连并回放。
+- **失败与续跑**：不从失败的会话恢复——续跑一律**新建会话**重跑对应阶段，`sessionID` 只记录备查。任务的 `POST /api/tasks/{id}/run` 按当前状态决定入口：停在方案阶段（`plan_dual`/`plan_merge`/`plan_confirm`）则从方案流水线起跑并接后续，停在执行阶段（`execution_A` 起）则从执行段起跑；其余状态拒绝。用途是服务重启/进程崩溃后的断点重来，不改变"模型间只通过 MD 传递上下文"的前提。
 - **opencode 无头运行**：全局常驻 `opencode serve --service`（启动时拉起、不随任务起停），后端经 `@opencode-ai/sdk` 订阅事件流、发送指令；opencode 的 TUI **不呈现**（Tauri Shell 内只有 WebView，无终端通道）。**不用 `opencode run`**——一次性跑完遇 question 无人应答会卡死/失败；也不传 opencode 的 `--worktree` 参数，避免与本方案 worktree 嵌套。
-- **每任务新会话（原则）**：每个任务用 SDK `POST /session` 新建独立会话，指定本方案的 worktree 目录为工作目录；会话之间隔离、不复用，避免任务间干扰。后端单任务 worker 保证同一时刻只有一个会话在调用推理机，不违背模型串行约束；启动前的推理机空闲判定见 §9.2.1（opencode 会话 + 推理机物理状态两路叠加，不依赖 `qie_ai status`）。任务结束/中止时用 `POST /session/{id}/abort` 收尾（若仍在跑）。**失败不续跑**——直接在新建会话重跑，`sessionID` 只记入 step 记录备查，不作为续跑依据；因此无需在数据库长期维护会话状态。
+- **每任务新会话（原则）**：每个任务用 SDK `POST /session` 新建独立会话，指定本方案的 worktree 目录为工作目录；会话之间隔离、不复用，避免任务间干扰。后端单任务 worker 保证同一时刻只有一个会话在调用推理机，不违背模型串行约束；启动前的推理机空闲判定见 §9.2.1（opencode 会话 + 推理机物理状态两路叠加，不依赖 `qie_ai status`）。任务结束/中止时用 `POST /session/{id}/abort` 收尾（若仍在跑）。`sessionID` 只记入 step 记录备查，不作为恢复依据。
 - **question 桥接**（SDK v2.4.5）：opencode 自带 question 协议——事件 `question.asked` / `question.replied` / `question.rejected`，结构含 `question`、`header`、`options[{label,description}]`、`multiple?`、`custom?`（`custom` 即"自定义回答"）；后端收到 `question.asked` 经 WS 推 Web 列表框，用户答完调 `POST /api/session/{sessionID}/question/{requestID}/reply`（或 `/reject`），opencode 继续。§7.2 的列表框直接使用此协议，不另造机制。
 
 ### 8.1 安全与端口
@@ -269,6 +270,30 @@ required_changes: |
 - **token 必填**：固定值写入配置、可自行修改；前端 URL 参数传入；HTTP/WS 全部校验。
 - 端口固定（默认 `8765`），避开 49374 / 8090 / 8094。前端断开不等于任务终止，重开页面恢复接管。
 - 未来可经 SSH 隧道 + nginx 反向代理发布公网，TLS 由 nginx 终止，后端仍只监听本地并保留 token 校验。
+
+---
+
+### 8.2 接口一览（实现口径）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/health` | 健康检查（带 token） |
+| GET | `/api/status` | 运行状态芯片：qie 就绪、推理机空闲、流水线忙闲 |
+| GET/PUT | `/api/settings` | 运行时设定（引擎 lan-llm / wan-llm），持久化 `settings.json` |
+| GET/POST | `/api/tasks` | 任务列表 / 创建（建 worktree、落 inputs、登记附件） |
+| GET/DELETE | `/api/tasks/{id}` | 任务详情（含 steps/artifacts/events）/ 删除（清 worktree 与分支，tag 保留） |
+| POST | `/api/tasks/{id}/status` | 更新状态 |
+| POST | `/api/tasks/{id}/taskbook` | 生成任务书（Ornith） |
+| POST | `/api/tasks/{id}/run` | 按状态续跑（见上） |
+| POST | `/api/tasks/{id}/archive` | 人工归档：交付→删流转件→squash 合并→推送→释放 |
+| GET | `/api/tasks/{id}/artifact` | 取产物正文 |
+| GET | `/api/fs/browse` | 只读文件浏览（白名单 + 拒绝 `..`/符号链接逃逸） |
+| GET/POST | `/api/infra/tools` | 工具列表 / 登记 |
+| PUT/DELETE | `/api/infra/tools/{id}` | 修改 / 删除 |
+| POST | `/api/infra/tools/{id}/check`、`/upgrade`、`/cleanup/preview`、`/cleanup/execute` | 检测 / 升级 / 清理预览 / 清理执行 |
+| GET | `/api/infra/actions` | 操作日志 |
+| POST | `/api/shutdown` | 停止后端（壳子"退出并停止后端"调用） |
+| WS | `/ws` | 事件推送 + 控制命令（abort/archive/confirm_taskbook/answer_question） |
 
 ---
 
@@ -335,17 +360,18 @@ required_changes: |
 
 ## 11. 数据模型
 
-SQLite 默认 `~/.local/share/lzy-agentic/workbench.db`（可用 `XDG_DATA_HOME` 覆盖），只做索引、状态与查询；事实来源是产物 MD + git 痕迹数据库。
+SQLite 默认 `backend/data/workbench.db`（可用 `LZY_DATA_DIR` 覆盖目录、`LZY_DB` 覆盖文件路径），只做索引、状态与查询；事实来源是产物 MD + git 痕迹数据库。运行时可改的设定（引擎选择等）持久化到同目录 `settings.json`，与库分开。
 
 | 表 | 关键字段 |
 |---|---|
 | `task` | id, title, type, cwd（必填）, ref_dirs, worktree_path, branch, base_branch, storage_dir（指向 `<worktree>/.lzy-agentic`）, model_config, status, created_at, updated_at |
 | `step` | id, task_id, name, model, status, input_paths, output_path, verdict, commit_sha, started_at, ended_at |
-| `artifact` | id, task_id, step_id, path, kind, sha256 |
-| `event` | id, task_id, level, message, ts |
-| `report` | id, task_id, kind, path, created_at |
-| `infra_tool` | id, category, name, path_kind, path, args, env, version_cmd, check_cmd, upgrade_cmd, cleanup_rules, enabled, notes |
-| `infra_action` | id, tool_id, kind, detail, status, output, ts |
+| `artifact` | id, task_id, step_id, path, kind, sha256, created_at |
+| `event` | id, task_id, level, message, ts, step, model, artifact, verdict |
+| `infra_tool` | id, category, name, path_kind, path, args, env, version_cmd, check_cmd, upgrade_cmd, cleanup_rules, enabled, notes, created_at, updated_at |
+| `infra_action` | id, tool_id, action, status, message, detail, ts |
+
+`report` 表在设计中预留（独立报告实体），当前实现未启用——终止报告与审核结论已分别落在 `90-report.md` 产物和 `step.verdict` 中。
 
 `step.commit_sha` 记录该步在任务 worktree 分支上的提交；代码与产物同处一条 commit 线，配合 tag 构成追溯链。
 
@@ -369,7 +395,6 @@ SQLite 默认 `~/.local/share/lzy-agentic/workbench.db`（可用 `XDG_DATA_HOME`
 | `server.port` | 后端端口，默认 8765 |
 | `server.token` | **必填**，固定值可改；HTTP/WS 校验，前端 URL 参数传入 |
 | `deps.install_scope` | `user`，全局安装，不建 venv |
-| `attachments.url_fetch` | URL 附件下载缓存目录与超时 |
 | `prompts.*` | 各步骤提示词模板，含判定协议与任务书提问的 `questions` 输出约定 |
 | `infra.*` | 基础设施工具登记与安全规则 |
 

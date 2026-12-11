@@ -34,6 +34,15 @@ class Settings:
     # 推理机 SSH（空闲判定路 B）
     inference_ssh: str = _env("LZY_INFERENCE_SSH", "zxw@192.168.3.123")
 
+    # File Explorer 路径白名单（§3.1）：逗号分隔的绝对路径前缀
+    fs_whitelist: tuple[str, ...] = tuple(
+        p.strip() for p in _env(
+            "LZY_FS_WHITELIST",
+            "/home/zxw,/mnt/c/Users/zxw/Documents,/mnt/c/Users/zxw/Downloads,/tmp",
+        ).split(",")
+        if p.strip()
+    )
+
     @classmethod
     def ensure_dirs(cls) -> None:
         cls.data_dir.mkdir(parents=True, exist_ok=True)

@@ -329,13 +329,41 @@ def cleanup_execute(tool_id: str, selected: list[str]) -> dict[str, Any]:
 
 
 # ── 文件选择器（§8）───────────────────────────────────────────
+def _is_whitelisted(path: "Path") -> bool:
+    """路径是否落在白名单内（§3.1）：resolve 后按前缀比较，挡住 `..` 与符号链接逃逸。"""
+    from .config import settings
+
+    try:
+        real = path.resolve(strict=False)
+    except (OSError, RuntimeError):
+        return False
+    for prefix in settings.fs_whitelist:
+        try:
+            real.relative_to(Path(prefix).resolve(strict=False))
+            return True
+        except (ValueError, OSError):
+            continue
+    return False
+
+
 def browse(path: str | None = None) -> dict[str, Any]:
-    """列目录（文件选择器）：单层条目，供向导附件多选。"""
-    root = Path(path or os.path.expanduser("~")).expanduser()
+    """列目录（文件选择器）：单层条目，供向导附件多选。
+
+    只允许浏览白名单内的目录（§3.1）；根路径默认取白名单首项。
+    """
+    from .config import settings
+
+    default_root = settings.fs_whitelist[0] if settings.fs_whitelist else "~"
+    root = Path(path or os.path.expanduser(default_root)).expanduser()
     if not root.is_dir():
         raise ValueError(f"不是目录: {root}")
+    if not _is_whitelisted(root):
+        raise ValueError(f"路径不在允许范围内: {root}")
     entries = []
     for child in sorted(root.iterdir(), key=lambda p: (p.is_file(), p.name.lower())):
+        # 符号链接指向白名单外的不列出，避免绕过
+        if child.is_symlink() and not _is_whitelisted(child):
+            continue
         try:
             st = child.stat()
         except OSError:
