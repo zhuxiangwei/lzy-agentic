@@ -53,28 +53,21 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .layer-deep { background: url("assets/bg-stars.webp") center / cover no-repeat; }
 .layer-planets, .layer-station { inset: 0; }
 /* 行星：超远视角小盘体，尺寸上限 6.7vmin（屏幕高度 1/15 以内） */
-.p-planet, .p-station { position: absolute; transform: translate(-50%, -50%); }
+.p-planet { position: absolute; transform: translate(-50%, -50%); }
 .p-mercury { left: 16vw; top: 56vh; width: 1.6vmin; }
 .p-venus { left: 30vw; top: 74vh; width: 2.4vmin; }
 .p-earth { left: 52vw; top: 60vh; width: 5.5vmin; z-index: 1; }
 .p-mars { left: 66vw; top: 78vh; width: 2vmin; }
 .p-jupiter { left: 82vw; top: 62vh; width: 6vmin; }
 .p-saturn { left: 94vw; top: 50vh; width: 6.4vmin; }
-/* 空间算力太空站：天枢视觉锚点，屏幕偏下空域，<屏幕高度 1/10 */
-.p-station { left: 40vw; top: 85vh; width: 7vmin; animation: stationBob 26s ease-in-out infinite; }
-@keyframes stationBob { 50% { transform: translate(-50%, -50%) translateY(-0.6vmin); } }
 .p-moon {
   position: absolute; left: 0; top: 0; width: 1.5vmin;
   margin: -0.75vmin 0 0 -0.75vmin; will-change: transform; z-index: 2;
 }
 @media (prefers-reduced-motion: reduce) {
-  .p-station, .brand-ring-a, .brand-ring-b { animation: none; }
+  .brand-ring-a, .brand-ring-b { animation: none; }
 }
 #star-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.scan-veil {
-  position: absolute; inset: 0; opacity: 0.22; mix-blend-mode: overlay;
-  background: repeating-linear-gradient(180deg, rgba(210, 236, 255,0.02) 0 1px, transparent 1px 4px);
-}
 
 .app-shell {
   position: relative;
@@ -93,8 +86,7 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
   padding: 18px 10px 22px;
   min-height: 0;
   border-right: 1px solid var(--line);
-  background: linear-gradient(180deg, rgba(10, 15, 26, 0.9), rgba(6, 10, 18, 0.8));
-  backdrop-filter: blur(8px);
+  background: linear-gradient(180deg, rgba(10, 15, 26, 0.97), rgba(6, 10, 18, 0.95));
 }
 .rail-brand { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-bottom: 34px; }
 .brand-mark { position: relative; width: 44px; height: 44px; display: grid; place-items: center; }
@@ -145,7 +137,7 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
   height: 68px; flex: 0 0 68px;
   display: grid; grid-template-columns: 1fr auto; align-items: center;
   padding: 0 28px; border-bottom: 1px solid var(--line);
-  background: rgba(10, 15, 26, 0.66); backdrop-filter: blur(8px);
+  background: rgba(10, 15, 26, 0.9);
 }
 .crumb { font-family: var(--mono); font-size: 11px; letter-spacing: 0.12em; color: var(--text); }
 .crumb-sep { color: var(--violet); margin: 0 9px; }
@@ -193,7 +185,7 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .btn-icon { width: 30px; height: 30px; padding: 0; }
 .btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 
-.panel { position: relative; border: 1px solid var(--line); border-radius: var(--radius); background: linear-gradient(160deg, rgba(10, 16, 28, 0.88), rgba(4, 7, 14, 0.94)); box-shadow: var(--shadow); backdrop-filter: blur(8px); overflow: hidden; }
+.panel { position: relative; border: 1px solid var(--line); border-radius: var(--radius); background: linear-gradient(160deg, rgba(10, 16, 28, 0.88), rgba(4, 7, 14, 0.94)); box-shadow: var(--shadow); overflow: hidden; }
 .panel::before { content: ""; position: absolute; left: 0; top: 0; width: 42px; height: 1px; background: linear-gradient(90deg, var(--cyan), transparent); }
 .panel::after { content: ""; position: absolute; right: 0; bottom: 0; width: 42px; height: 1px; background: linear-gradient(270deg, var(--violet), transparent); }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
@@ -304,7 +296,7 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .vault-copy ul { margin: 0 0 20px; padding-left: 18px; color: var(--muted); font-size: 12px; }
 .vault-copy li { margin-bottom: 7px; }
 
-.modal-backdrop { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 24px; background: rgba(3,5,12,0.78); backdrop-filter: blur(5px); animation: fadeIn 0.18s ease; }
+.modal-backdrop { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 24px; background: rgba(3,5,12,0.86); animation: fadeIn 0.18s ease; }
 @keyframes fadeIn { from { opacity: 0; } }
 .modal { width: min(980px, 94vw); max-height: 88vh; display: flex; flex-direction: column; }
 .modal-sm { width: min(520px, 94vw); }

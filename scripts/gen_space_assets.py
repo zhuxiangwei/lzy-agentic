@@ -5,7 +5,7 @@
 细弧（CSS 层）；地球+月球为中景焦点，木星为超远 picks；背景为纯星场。
 
 产物：
-  bg-stars.webp        纯星场底图：深黑底 + 色温星等分布 + 少量中等亮星芒 + 暗角
+  bg-stars.webp        纯星场底图：纯平深黑底 + 色温星等分布 + 少量中等亮星芒
   earth.webp           地球盘（海洋/大陆/云 wisps/极冠/晨昏线，左侧受光）
   jupiter.webp         木星盘（淡纬向带纹 + 大红斑弱化版，左侧受光）
   saturn.webp          土星盘（环系烘进贴图的小尺寸Sprite，左侧受光）
@@ -279,60 +279,6 @@ def gen_saturn():
     _save_rgba(out, "saturn.webp", 90)
 
 
-# ── 空间算力太空站（天枢视觉锚点）──────────────────────────
-def gen_station():
-    n = 256
-    yy, xx = np.mgrid[0:n, 0:n].astype(F32)
-    x, y = xx - n / 2, yy - n / 2
-    lit = 0.62 + 0.38 * np.clip(-x / 90 + 0.5, 0, 1)     # 画外太阳在左
-    rgba = np.zeros((n, n, 4), F32)
-    hull = np.array([96, 110, 130], F32) / 255
-    dark = np.array([52, 62, 80], F32) / 255
-    panel = np.array([34, 56, 96], F32) / 255
-    panel_hi = np.array([70, 110, 170], F32) / 255
-
-    def put(mask, color, amp=1.0):
-        color = np.asarray(color, F32)
-        rgba[:, :, :3] = np.where(mask[:, :, None], color[None, None, :], rgba[:, :, :3])
-        rgba[:, :, 3] = np.where(mask, np.maximum(rgba[:, :, 3], amp), rgba[:, :, 3])
-
-    # 太阳翼（左右）+ 栅格纹
-    for sgn in (-1, 1):
-        wing = (np.abs(x - sgn * 74) < 34) & (np.abs(y - 4) < 20)
-        grid = ((np.abs(x - sgn * 74) % 8) < 1.2) | ((np.abs(y - 4) % 8) < 1.2)
-        put(wing, np.where(grid[:, :, None], panel_hi, panel))
-        put((np.abs(x - sgn * 40) < 3) & (np.abs(y - 4) < 6), dark)   # 翼梁
-    # 主桁架
-    put((np.abs(y - 4) < 4) & (np.abs(x) < 44), dark)
-    # 中央舱体（竖置圆角柱）
-    hub = (np.abs(x) < 11) & (np.abs(y + 6) < 40)
-    cap = (np.abs(x) < 11) & (np.abs(y + 46) < 6) & (np.abs(x) + np.abs(y + 46) < 17)
-    put(hub | cap, hull)
-    put((np.abs(x) < 5) & (y < -46) & (y > -62), dark)                 # 对接节点
-    # 通信碟
-    dish = (x ** 2 / 15 ** 2 + (y + 52) ** 2 / 8 ** 2) < 1
-    put(dish, hull)
-    put((np.abs(x) < 1.5) & (y < -40) & (y > -52), dark)
-    # 算力辉光（冷青，极淡）+ 结构描边
-    glow = np.exp(-(x ** 2 + (y + 4) ** 2) / (2 * 60 ** 2)) * 0.10
-    rgba[:, :, :3] += np.array([70, 160, 200], F32) / 255 * glow[:, :, None]
-    rgba[:, :, 3] = np.maximum(rgba[:, :, 3], glow)
-    # 指示灯：桁架端冷青、舱体窗暖琥珀
-    def dot(cx, cy, col, rad=2.2):
-        m = ((x - cx) ** 2 + (y - cy) ** 2) < rad * rad
-        put(m, col)
-    dot(-44, 4, (110, 230, 240))
-    dot(44, 4, (110, 230, 240))
-    dot(0, -52, (255, 120, 120), 1.6)
-    for wy in (-28, -14, 0, 14):
-        dot(-4, wy, (255, 205, 130), 1.8)
-        dot(4, wy + 7, (255, 205, 130), 1.8)
-    # 受光调制
-    rgba[:, :, :3] *= lit[:, :, None]
-    _save_rgba(rgba, "station.webp", 92)
-
-
-# ── 星点精灵 ────────────────────────────────────────────────
 def gen_star_sprites():
     s = 64
     yy, xx = np.mgrid[0:s, 0:s].astype(F32)
@@ -362,7 +308,6 @@ def main():
     _rocky("mars.webp", 104, 40, 137, [(96, 48, 34), (148, 78, 52), (196, 122, 84)])
     gen_saturn()
     gen_moon_phases()
-    gen_station()
     gen_star_sprites()
     for p in sorted(OUT.iterdir()):
         print(f"  {p.name:22s} {p.stat().st_size / 1024:8.1f} KB")

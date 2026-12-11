@@ -839,9 +839,8 @@
       last = now;
       var dt = Math.min(delta / 1000, 0.06);
       t0 += dt * 1000;
-      // 无鼠标时的自主慢漂移，让场景保持活体感
-      var ix = 0.22 * Math.sin(t0 * 0.00006), iy = 0.16 * Math.cos(t0 * 0.000047);
-      px += ((tpx + ix) - px) * 0.045; py += ((tpy + iy) - py) * 0.045;
+      // 视差只响应鼠标：空闲时图层 transform 恒定，合成器可跳过全屏重合成（省 GPU）
+      px += (tpx - px) * 0.045; py += (tpy - py) * 0.045;
       applyParallax();
       placeMoon(t0);
       ctx.clearRect(0, 0, w, h);
