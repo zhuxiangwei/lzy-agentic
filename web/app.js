@@ -71,7 +71,7 @@
     { kind: "F", name: "/home/zxw/notes.md", meta: "12 KB" }
   ];
 
-  var CATEGORIES = ["全部", "开发环境", "网络", "工具软件", "调试和日志", "自动测试", "浏览器", "微软办公套件", "图像处理", "三维建模", "游戏引擎", "音视频"];
+  var CATEGORIES = ["全部", "开发环境", "网络", "工具软件", "调试和日志", "自动测试", "浏览器", "办公套件", "图像处理", "三维建模", "游戏引擎", "音视频"];
 
   var tools = [
     { id: "qie-ai", name: "qie-ai 底座管理", cat: "网络", path: "/usr/local/bin/qie_ai", ver: "v2.4.1", state: "installed", cmd: "qie_ai status" },

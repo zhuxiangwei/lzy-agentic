@@ -59,6 +59,33 @@ CREATE TABLE IF NOT EXISTS event (
     verdict  TEXT,
     ts      TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS infra_tool (
+    id            TEXT PRIMARY KEY,
+    category      TEXT NOT NULL,
+    name          TEXT NOT NULL,
+    path_kind     TEXT NOT NULL DEFAULT 'file',
+    path          TEXT NOT NULL,
+    args          TEXT,
+    env           TEXT,
+    version_cmd   TEXT,
+    check_cmd     TEXT,
+    upgrade_cmd   TEXT,
+    cleanup_rules TEXT,
+    enabled       INTEGER NOT NULL DEFAULT 1,
+    notes         TEXT,
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS infra_action (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    tool_id TEXT,
+    action  TEXT NOT NULL,
+    status  TEXT NOT NULL DEFAULT 'ok',
+    message TEXT,
+    detail  TEXT,
+    ts      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_infra_action_tool ON infra_action(tool_id);
 CREATE INDEX IF NOT EXISTS idx_step_task ON step(task_id);
 CREATE INDEX IF NOT EXISTS idx_artifact_task ON artifact(task_id);
 CREATE INDEX IF NOT EXISTS idx_event_task ON event(task_id);

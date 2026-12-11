@@ -121,6 +121,92 @@ async def api_archive_task(task_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=500, detail=str(exc))
 
 
+from . import infra  # noqa: E402  基础设施与文件选择器路由
+
+
+@app.get("/api/infra/tools")
+async def infra_list(category: str | None = None) -> dict[str, Any]:
+    return {"tools": infra.list_tools(category)}
+
+
+@app.get("/api/infra/tools/{tool_id}")
+async def infra_get(tool_id: str) -> dict[str, Any]:
+    tool = infra.get_tool(tool_id)
+    if not tool:
+        raise HTTPException(status_code=404, detail="tool not found")
+    return tool
+
+
+@app.post("/api/infra/tools")
+async def infra_create(body: dict[str, Any]) -> dict[str, Any]:
+    try:
+        return infra.create_tool(body)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.put("/api/infra/tools/{tool_id}")
+async def infra_update(tool_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    try:
+        tool = infra.update_tool(tool_id, body)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if not tool:
+        raise HTTPException(status_code=404, detail="tool not found")
+    return tool
+
+
+@app.delete("/api/infra/tools/{tool_id}")
+async def infra_delete(tool_id: str) -> dict[str, Any]:
+    return {"deleted": infra.delete_tool(tool_id)}
+
+
+@app.post("/api/infra/tools/{tool_id}/check")
+async def infra_check(tool_id: str) -> dict[str, Any]:
+    try:
+        return infra.check_tool(tool_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/infra/tools/{tool_id}/upgrade")
+async def infra_upgrade(tool_id: str) -> dict[str, Any]:
+    try:
+        return infra.upgrade_tool(tool_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/infra/tools/{tool_id}/cleanup/preview")
+async def infra_cleanup_preview(tool_id: str) -> dict[str, Any]:
+    try:
+        return infra.cleanup_preview(tool_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/infra/tools/{tool_id}/cleanup/execute")
+async def infra_cleanup_execute(tool_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    try:
+        return infra.cleanup_execute(tool_id, body.get("selected") or [])
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/api/infra/actions")
+async def infra_actions(tool_id: str | None = None) -> dict[str, Any]:
+    return {"actions": infra.list_actions(tool_id)}
+
+
+@app.get("/api/fs/browse")
+async def fs_browse(path: str | None = None) -> dict[str, Any]:
+    """文件选择器：列目录（§8）。"""
+    try:
+        return infra.browse(path)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
 @app.post("/api/shutdown")
 async def api_shutdown(background: BackgroundTasks) -> dict[str, Any]:
     """前端「退出并停止后端」：先返回响应，再延迟给自身进程发 SIGTERM 优雅退出。
