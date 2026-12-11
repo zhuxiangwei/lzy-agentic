@@ -9,16 +9,25 @@
 <body>
   <div class="starfield" aria-hidden="true">
     <div class="space-layer layer-deep" data-depth="0.15"></div>
-    <div class="space-layer layer-galaxy" data-depth="0.25">
-      <img class="galaxy-img" src="assets/galaxy.webp" alt="">
+    <div class="space-layer layer-orbits" data-depth="0.22">
+      <i class="orbit-ring" style="--r:60"></i>
+      <i class="orbit-ring" style="--r:87"></i>
+      <i class="orbit-ring is-focus" style="--r:124.5"></i>
+      <i class="orbit-ring" style="--r:151"></i>
+      <i class="orbit-ring" style="--r:178"></i>
+      <i class="orbit-ring" style="--r:199"></i>
     </div>
-    <div class="space-layer layer-planet" data-depth="0.35">
-      <img class="planet-img planet-back" src="assets/planet-back.webp" alt="">
-      <img class="planet-img planet-body" src="assets/planet-body.webp" alt="">
-      <div class="planet-clouds"><div class="clouds-inner"></div></div>
-      <div class="planet-glow"></div>
-      <img class="planet-img planet-front" src="assets/planet-front.webp" alt="">
-      <img class="planet-moon" src="assets/moon.webp" alt="">
+    <div class="space-layer layer-planets" data-depth="0.3">
+      <img class="p-planet p-mercury" src="assets/mercury.webp" alt="">
+      <img class="p-planet p-venus" src="assets/venus.webp" alt="">
+      <img class="p-planet p-earth" src="assets/earth.webp" alt="">
+      <img class="p-planet p-mars" src="assets/mars.webp" alt="">
+      <img class="p-planet p-jupiter" src="assets/jupiter.webp" alt="">
+      <img class="p-planet p-saturn" src="assets/saturn.webp" alt="">
+      <img class="p-moon" src="assets/moon-p4.webp" alt="">
+    </div>
+    <div class="space-layer layer-station" data-depth="0.38">
+      <img class="p-station" src="assets/station.webp" alt="">
     </div>
     <canvas id="star-canvas"></canvas>
     <div class="scan-veil"></div>

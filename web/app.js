@@ -662,14 +662,13 @@
     if (e.key === "Escape") closeModal();
   });
 
-  // ── 太空场景：静态贴图 + 轻量动态层 ───────────────────────────
-  // 背景/行星/环/云带/卫星/星系全部为离线烘焙贴图（scripts/gen_space_assets.py
-  // 生成到 web/assets/），运行时不做任何逐像素绘制；canvas 仅画星点闪烁、星尘、
-  // 流星三类少量动态元素，视差与卫星轨道用 transform 合成层实现。
-  // 几何常量与生成脚本对齐：行星图 1900px、行星半径 560px（盘占图 58.95%）。
-  var PLANET_X = 78, PLANET_Y = 64;                  // % 视口：行星中心锚点（远景）
-  var MOON_ORBIT_A = 32, MOON_ORBIT_B = 8, MOON_DROP = 3;  // vmin：卫星轨道半轴/下移（环外缘 25.6vmin）
-  var MOON_TILT = 0.34;
+  // ── 太空场景：太阳系超远视角（静态贴图 + 轻量动态层）──────────
+  // 天体全部为离线烘焙小贴图（scripts/gen_space_assets.py 生成到 web/assets/），
+  // 运行时不做逐像素绘制；canvas 只画星点闪烁/星尘/流星；视差与月球公转
+  // （含月相切换、地球遮挡）用 transform 与贴图切换实现。
+  var EARTH_X = 52, EARTH_Y = 60, EARTH_R = 2.75;  // % 视口 / vmin：地球锚点与盘半径
+  var MOON_A = 4.2, MOON_B = 1.6, MOON_TILT = 0.2;  // vmin：月球轨道半轴与倾角
+  var MOON_SPEED = 0.000105;                         // 公转周期约 60s
 
   function initSpaceScene() {
     var canvas = document.getElementById("star-canvas");
@@ -684,7 +683,7 @@
     var FRAME = 1000 / 30;
     var sprites = [];
     var layers = [].slice.call(document.querySelectorAll(".starfield .space-layer"));
-    var moonEl = document.querySelector(".planet-moon");
+    var moonEl = document.querySelector(".p-moon");
 
     function loadSprites() {
       ["assets/star-cool.png", "assets/star-warm.png"].forEach(function (src, i) {
@@ -726,19 +725,27 @@
       }
     }
 
-    // 卫星沿环平面公转：深度（远/近侧）用缩放与不透明度表达
+    // 月球：绕地球公转；月相按轨道角切换（画外太阳在左：p0 新月 → p4 满）；
+    // 转到地球背面时按深度隐藏/置底，实现遮挡
+    var moonSrc = -1;
     function placeMoon(t) {
       if (!moonEl) return;
       var vmin = Math.min(w, h) / 100;
-      var a = t * 0.0000698;    // 公转周期约 90s
+      var a = t * MOON_SPEED;
       var ct = Math.cos(MOON_TILT), st = Math.sin(MOON_TILT);
-      var ox = MOON_ORBIT_A * Math.cos(a), oy = MOON_ORBIT_B * Math.sin(a);
-      var cx = PLANET_X / 100 * w + (ox * ct - oy * st) * vmin;
-      var cy = PLANET_Y / 100 * h + (ox * st + oy * ct + MOON_DROP) * vmin;
+      var ox = MOON_A * Math.cos(a), oy = MOON_B * Math.sin(a);
+      var xr = (ox * ct - oy * st) * vmin;
+      var yr = (ox * st + oy * ct) * vmin;
+      var cx = EARTH_X / 100 * w + xr, cy = EARTH_Y / 100 * h + yr;
+      var behind = Math.sin(a) < 0;
+      moonEl.style.visibility =
+        (behind && Math.hypot(xr, yr) < EARTH_R * vmin * 0.95) ? "hidden" : "visible";
+      moonEl.style.zIndex = behind ? "0" : "2";
       var depth = (Math.sin(a) + 1) / 2;
       moonEl.style.transform =
-        "translate(" + cx.toFixed(1) + "px," + cy.toFixed(1) + "px) scale(" + (0.8 + 0.35 * depth).toFixed(3) + ")";
-      moonEl.style.opacity = (0.7 + 0.3 * depth).toFixed(3);
+        "translate(" + cx.toFixed(1) + "px," + cy.toFixed(1) + "px) scale(" + (0.85 + 0.3 * depth).toFixed(3) + ")";
+      var k = Math.round(Math.abs((a % 6.283185) - Math.PI) / Math.PI * 4) % 8;
+      if (k !== moonSrc) { moonSrc = k; moonEl.src = "assets/moon-p" + k + ".webp"; }
     }
 
     function drawStars(t, dt) {

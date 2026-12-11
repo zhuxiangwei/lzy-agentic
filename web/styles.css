@@ -50,34 +50,32 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .starfield { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 0; }
 /* 视差层：静态贴图预烘焙（scripts/gen_space_assets.py），运行时仅 transform 平移 */
 .space-layer { position: absolute; inset: -28px; will-change: transform; }
-.layer-deep { background: url("assets/bg-deep.webp") center / cover no-repeat; }
-.layer-galaxy, .layer-planet { inset: 0; }
-.galaxy-img {
-  position: absolute; left: 7vw; top: 56vh; width: 21vmin;
-  filter: brightness(1.35) drop-shadow(0 0 14px rgba(150, 180, 255, 0.30));
+.layer-deep { background: url("assets/bg-stars.webp") center / cover no-repeat; }
+.layer-orbits, .layer-planets, .layer-station { inset: 0; }
+/* 轨道弧：圆心在画外左 (-18vw, 55vh) 的同心圆，--r 为半径 vmin */
+.orbit-ring {
+  position: absolute; border: 1px solid rgba(126, 186, 230, 0.06); border-radius: 50%;
+  width: calc(var(--r) * 2 * 1vmin); height: calc(var(--r) * 2 * 1vmin);
+  left: calc(-18vw - var(--r) * 1vmin); top: calc(55vh - var(--r) * 1vmin);
 }
-/* 行星：远景标本，锚点 (78vw, 64vh)，盘径 36vmin（图 61vmin × 58.95%） */
-.planet-img, .planet-clouds, .planet-glow { position: absolute; left: 78%; top: 64%; transform: translate(-50%, -50%); }
-.planet-img { width: 61vmin; }
-.planet-clouds {
-  width: 36vmin; aspect-ratio: 1; border-radius: 50%; overflow: hidden; opacity: 0.5;
-  -webkit-mask-image: linear-gradient(125deg, #000 18%, rgba(0, 0, 0, 0.35) 58%, transparent 80%);
-  mask-image: linear-gradient(125deg, #000 18%, rgba(0, 0, 0, 0.35) 58%, transparent 80%);
+.orbit-ring.is-focus { border-color: rgba(126, 186, 230, 0.11); }
+/* 行星：超远视角小盘体，尺寸上限 6.7vmin（屏幕高度 1/15 以内） */
+.p-planet, .p-station { position: absolute; transform: translate(-50%, -50%); }
+.p-mercury { left: 16vw; top: 56vh; width: 1.6vmin; }
+.p-venus { left: 30vw; top: 74vh; width: 2.4vmin; }
+.p-earth { left: 52vw; top: 60vh; width: 5.5vmin; z-index: 1; }
+.p-mars { left: 66vw; top: 78vh; width: 2vmin; }
+.p-jupiter { left: 82vw; top: 62vh; width: 6vmin; }
+.p-saturn { left: 94vw; top: 50vh; width: 6.4vmin; }
+/* 空间算力太空站：天枢视觉锚点，中远景，<屏幕高度 1/10 */
+.p-station { left: 64vw; top: 16vh; width: 7vmin; animation: stationBob 26s ease-in-out infinite; }
+@keyframes stationBob { 50% { transform: translate(-50%, -50%) translateY(-0.6vmin); } }
+.p-moon {
+  position: absolute; left: 0; top: 0; width: 1.5vmin;
+  margin: -0.75vmin 0 0 -0.75vmin; will-change: transform; z-index: 2;
 }
-.clouds-inner {
-  position: absolute; top: 0; left: 0; width: 200%; height: 100%;
-  background: url("assets/clouds.webp") repeat-x; background-size: 50% 100%;
-  animation: cloudDrift 240s linear infinite;
-}
-@keyframes cloudDrift { to { transform: translateX(-50%); } }
-.planet-glow {
-  width: 41.6vmin; aspect-ratio: 1; border-radius: 50%; mix-blend-mode: screen;
-  background: radial-gradient(circle, transparent 36%, rgba(120, 180, 240, 0.15) 43%, transparent 58%);
-  animation: breathe 46s ease-in-out infinite;
-}
-.planet-moon { position: absolute; left: 0; top: 0; width: 4.5vmin; margin: -2.25vmin 0 0 -2.25vmin; will-change: transform, opacity; }
 @media (prefers-reduced-motion: reduce) {
-  .clouds-inner, .planet-glow, .brand-ring-a, .brand-ring-b { animation: none; }
+  .p-station, .brand-ring-a, .brand-ring-b { animation: none; }
 }
 #star-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .scan-veil {
