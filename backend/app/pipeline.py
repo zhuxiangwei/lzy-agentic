@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from . import gitops, models, tasks
+from .events import hub
 from .opencode import OpenCodeClient, OpenCodeError
 from .ornith import OrnithClient, OrnithError
 from .verdict import parse_verdict
@@ -26,6 +27,8 @@ class PipelineWorker:
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         self._session: str | None = None
+        self._current_task_id: str = ""
+        self._pending_question: dict[str, Any] | None = None
         self.client = OpenCodeClient()
 
     @property
@@ -73,6 +76,8 @@ class PipelineWorker:
             # 生成：读需求 + 附件清单，产出任务书
             book = oc.chat(self._prompt_taskbook(task))
             (storage / "01-taskbook.md").write_text(book.strip() + "\n", encoding="utf-8")
+            tasks.record_artifact(task_id, str(storage / "01-taskbook.md"),
+                                  kind="MD", step="taskbook_generate")
             gitops.commit(task["worktree_path"], step="taskbook_generate",
                           model=name, note="任务书生成版")
             gitops.add_tag(task["worktree_path"], task_id, "taskbook-generated")
@@ -84,6 +89,8 @@ class PipelineWorker:
                 self._prompt_taskbook_review(task, book), max_tokens=8192)
             (storage / "01-taskbook-review.md").write_text(
                 review.strip() + "\n", encoding="utf-8")
+            tasks.record_artifact(task_id, str(storage / "01-taskbook-review.md"),
+                                  kind="MD", step="taskbook_review")
             verdict = parse_verdict(review)
             gitops.commit(task["worktree_path"], step="taskbook_review",
                           model=name, verdict=verdict.verdict, note="任务书审核")
@@ -121,6 +128,8 @@ class PipelineWorker:
         if edited is not None and edited.strip():
             (storage / "01-taskbook.md").write_text(edited.strip() + "\n",
                                                     encoding="utf-8")
+            tasks.record_artifact(task_id, str(storage / "01-taskbook.md"),
+                                  kind="MD", step="taskbook_confirm")
         gitops.commit(task["worktree_path"], step="taskbook_confirm",
                       model="human", note="用户确认任务书")
         gitops.add_tag(task["worktree_path"], task_id, "taskbook-confirmed")
@@ -132,6 +141,8 @@ class PipelineWorker:
 
     # ── 步骤 B 起，串起后续全流程 ──
     def _run_after_confirm(self, task_id: str) -> None:
+        self._current_task_id = task_id
+        self._pending_question = None
         try:
             task = tasks.get_task(task_id)
             if not task:
@@ -217,6 +228,8 @@ class PipelineWorker:
             f"# 任务终止报告\n\n终止于 {step}：{verdict.verdict}\n"
             f"分歧：{verdict.divergence}\n\n{verdict.reasons}\n",
             encoding="utf-8")
+        tasks.record_artifact(task_id, str(storage / "90-report.md"),
+                              kind="MD", step=step)
         gitops.commit(task["worktree_path"], step=step,
                       model="", verdict=verdict.verdict, note="终止报告")
         tasks.record_event(task_id, "error", f"任务终止：{verdict.verdict}",
@@ -232,7 +245,37 @@ class PipelineWorker:
             except OpenCodeError:
                 pass
 
+    def answer_question(self, answer: Any, request_id: str | None = None) -> dict[str, Any]:
+        """把用户答案回传 opencode（§7.2）。answer 为字符串或字符串数组。"""
+        q = self._pending_question
+        if not q:
+            raise ValueError("当前没有待回答的模型提问")
+        rid = request_id or q.get("request_id")
+        if not rid:
+            raise ValueError("提问缺少 request_id")
+        ans = answer if isinstance(answer, list) else [str(answer)]
+        self.client.question_reply(q["session_id"], rid, ans)
+        self._pending_question = None
+        tasks.record_event(self._current_task_id, "info",
+                           f"用户已回答提问 request={rid}", step="question", model="human")
+        return {"answered": True, "request_id": rid}
+
+    def reject_question(self, request_id: str | None = None) -> dict[str, Any]:
+        q = self._pending_question
+        if not q:
+            raise ValueError("当前没有待回答的模型提问")
+        rid = request_id or q.get("request_id")
+        if not rid:
+            raise ValueError("提问缺少 request_id")
+        self.client.question_reject(q["session_id"], rid)
+        self._pending_question = None
+        tasks.record_event(self._current_task_id, "warn",
+                           f"用户拒绝提问 request={rid}", step="question", model="human")
+        return {"rejected": True, "request_id": rid}
+
     def _run(self, task_id: str) -> None:
+        self._current_task_id = task_id
+        self._pending_question = None
         try:
             task = tasks.get_task(task_id)
             if not task:
@@ -268,6 +311,24 @@ class PipelineWorker:
             t = ev.get("type")
             if t == "session.text.delta":
                 chunks.append(d.get("delta", ""))
+            elif t in ("question.asked", "question.v2.asked"):
+                # 模型提问（§7.2）：记录待答上下文并推 WS，前端弹列表框
+                req_id = d.get("id") or d.get("requestID") or ""
+                self._pending_question = {
+                    "task_id": self._current_task_id,
+                    "session_id": sid,
+                    "request_id": req_id,
+                }
+                questions = d.get("questions") or d.get("question") or []
+                tasks.record_event(
+                    self._current_task_id, "warn",
+                    f"模型提问待回答（request={req_id}）",
+                    step="question", model="")
+                hub.emit_sync({
+                    "type": "question", "task_id": self._current_task_id,
+                    "session_id": sid, "request_id": req_id,
+                    "questions": questions,
+                })
             elif t in ("session.execution.succeeded", "session.execution.failed"):
                 done.set()
 
@@ -284,6 +345,8 @@ class PipelineWorker:
         if not content.strip():
             content = "".join(chunks).strip()
         out_path.write_text((content or "（无输出）") + "\n", encoding="utf-8")
+        # 登记产物到索引表，供前端详情页列出（§11）
+        tasks.record_artifact(self._current_task_id, str(out_path), kind="MD")
         try:
             self.client.delete_session(sid)
         except OpenCodeError:
@@ -363,6 +426,8 @@ class PipelineWorker:
             (storage / "90-report.md").write_text(
                 f"# 任务终止报告\n\nC 复核未通过：{verdict.verdict}\n\n"
                 f"{verdict.reasons}\n", encoding="utf-8")
+            tasks.record_artifact(task_id, str(storage / "90-report.md"),
+                                  kind="MD", step="review_C")
             gitops.commit(worktree, step="review_C", model=name,
                           verdict=verdict.verdict, note="C 复核未通过")
             tasks.record_event(task_id, "error", f"C 复核未通过：{verdict.verdict}",

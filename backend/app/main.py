@@ -121,6 +121,26 @@ async def api_archive_task(task_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=500, detail=str(exc))
 
 
+@app.get("/api/tasks/{task_id}/artifact")
+async def api_task_artifact(task_id: str, name: str) -> dict[str, Any]:
+    """读取任务产物 MD（只允许 storage_dir 内的单层文件名，防路径穿越）。"""
+    from pathlib import Path
+
+    task = tasks.get_task(task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="task not found")
+    # 只接受纯文件名，拒绝任何路径分隔符或 ..
+    if not name or "/" in name or "\\" in name or ".." in name:
+        raise HTTPException(status_code=400, detail="非法产物名")
+    storage = Path(task["storage_dir"]).resolve()
+    target = (storage / name).resolve()
+    if storage not in target.parents and target.parent != storage:
+        raise HTTPException(status_code=400, detail="越界路径")
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="产物不存在")
+    return {"name": name, "content": target.read_text(encoding="utf-8", errors="replace")}
+
+
 @app.post("/api/tasks/{task_id}/taskbook")
 async def api_taskbook(task_id: str) -> dict[str, Any]:
     """步骤 A：Ornith 生成+审核任务书（后台跑，HTTP 不阻塞）。"""

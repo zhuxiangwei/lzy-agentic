@@ -42,6 +42,36 @@ def record_event(task_id: str | None, level: str, message: str, *,
     return event
 
 
+def record_artifact(task_id: str, path: str, kind: str = "MD",
+                    step: str | None = None) -> dict[str, Any]:
+    """登记产物（幂等：同任务同路径重复登记则更新 sha256 与时间）。"""
+    import hashlib
+    from pathlib import Path
+
+    p = Path(path)
+    sha = ""
+    if p.is_file():
+        sha = hashlib.sha256(p.read_bytes()).hexdigest()
+    ts = _now()
+    with tx() as conn:
+        row = conn.execute(
+            "SELECT id FROM artifact WHERE task_id=? AND path=?", (task_id, str(p))
+        ).fetchone()
+        if row:
+            conn.execute("UPDATE artifact SET kind=?, sha256=?, step_id=? WHERE id=?",
+                         (kind, sha, step, row["id"]))
+            aid = row["id"]
+        else:
+            aid = _uid("a")
+            conn.execute(
+                "INSERT INTO artifact(id,task_id,step_id,path,kind,sha256,created_at) "
+                "VALUES (?,?,?,?,?,?,?)",
+                (aid, task_id, step, str(p), kind, sha, ts),
+            )
+    return {"id": aid, "task_id": task_id, "path": str(p), "kind": kind,
+            "sha256": sha, "step_id": step, "created_at": ts}
+
+
 def create_task(title: str, task_type: str, cwd: str,
                 ref_dirs: list[str] | None = None) -> dict[str, Any]:
     from . import gitops  # 局部导入，避免与顶层 db/events 模块的加载顺序耦合

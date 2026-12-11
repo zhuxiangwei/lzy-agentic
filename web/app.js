@@ -44,8 +44,16 @@
         try { ev = JSON.parse(e.data); } catch (x) { return; }
         if (ev.type === "event" && ev.task_id) {
           loadTasks();  // 简化：事件到达即刷新列表（后续可增量）
+          if (state.taskView && ev.task_id === state.taskView) refreshDetail();
         } else if (ev.type === "task_updated") {
           loadTasks();
+          if (state.taskView && ev.task_id === state.taskView) refreshDetail();
+        } else if (ev.type === "question") {
+          // 模型提问（§7.2）：弹真实列表框
+          openQuestion(ev);
+        } else if (ev.type === "control_ack") {
+          if (!ev.ok && ev.error) toast(ev.error, "error");
+          if (ev.ok && ev.action === "confirm_taskbook") refreshDetail();
         }
       };
       API.ws = ws;
@@ -55,6 +63,17 @@
   // 任务列表：直接用后端返回的 task 结构（字段名前后端一致，无映射层）
   var tasks = [];
 
+  // 发 WS 控制命令（§8）；未连上时降级提示。ack 由 WS onmessage 统一处理。
+  function sendControl(action, taskId, payload, okMsg) {
+    if (!API.ws || API.ws.readyState !== 1) {
+      toast("WebSocket 未连接，无法执行：" + action, "error");
+      return false;
+    }
+    API.ws.send(JSON.stringify({ type: "control", action: action, task_id: taskId || "", payload: payload || {} }));
+    if (okMsg) toast(okMsg);
+    return true;
+  }
+
   function loadTasks() {
     return API.fetch("/api/tasks").then(function (d) {
       tasks = d.tasks || [];
@@ -62,14 +81,29 @@
     }).catch(function () { /* 离线时保留空列表 */ });
   }
 
-  var FS_ROWS = [
-    { kind: "D", name: "/home/zxw/projects/lzy-agentic", meta: "git · main" },
-    { kind: "D", name: "/home/zxw/projects/ai-max-395", meta: "git · main" },
-    { kind: "D", name: "/mnt/c/Users/zxw/Documents", meta: "白名单" },
-    { kind: "D", name: "/mnt/c/Users/zxw/Downloads", meta: "白名单" },
-    { kind: "D", name: "/tmp", meta: "白名单" },
-    { kind: "F", name: "/home/zxw/notes.md", meta: "12 KB" }
-  ];
+  // 文件选择器：真实调用 /api/fs/browse（§3.1）。fs 保存当前目录与条目，供向导渲染。
+  var fs = { path: "", parent: null, entries: [], loading: false, error: "" };
+  var FS_WHITELIST = ["/home/zxw", "/mnt/c/Users/zxw/Documents", "/mnt/c/Users/zxw/Downloads", "/tmp"];
+
+  function browse(path) {
+    fs.loading = true; fs.error = "";
+    renderWizard();
+    var q = path ? ("?path=" + encodeURIComponent(path)) : "";
+    return API.fetch("/api/fs/browse" + q).then(function (d) {
+      fs.loading = false;
+      fs.path = d.path || path || "";
+      fs.entries = d.entries || [];
+      // 计算父目录（根目录时父级为空）
+      var p = fs.path.replace(/\/+$/, "");
+      var ix = p.lastIndexOf("/");
+      fs.parent = ix > 0 ? p.slice(0, ix) : (p ? "/" : null);
+      renderWizard();
+    }).catch(function (err) {
+      fs.loading = false;
+      fs.error = "读取目录失败：" + err.message;
+      renderWizard();
+    });
+  }
 
   var CATEGORIES = ["全部", "开发环境", "网络", "工具软件", "调试和日志", "自动测试", "浏览器", "办公套件", "图像处理", "三维建模", "游戏引擎", "音视频"];
 
@@ -340,15 +374,28 @@
       h += "</div>";
     } else if (w.step === 2) {
       h += '<p class="wizard-desc">必须选择项目文件夹作为工作目录。第一个为主工作目录，其余只读参考；本步即建立 worktree 分支。</p>' +
-        '<div class="explorer"><div class="explorer-tree"><div class="is-root">/home/zxw</div><div class="is-child">projects</div>' +
-        '<div class="is-child">Documents (C:)</div><div class="is-child">Downloads (C:)</div><div class="is-child">tmp</div></div>' +
-        '<div class="explorer-main"><div class="breadcrumb"><b>/home/zxw</b><span>/</span><span>projects</span></div>' +
-        '<div class="fs-list">';
-      FS_ROWS.forEach(function (f) {
-        var picked = w.dirs.indexOf(f.name) >= 0;
-        h += '<div class="fs-row' + (picked ? " is-picked" : "") + '" data-action="wiz-pick-dir" data-path="' + esc(f.name) + '">' +
-          '<span class="fs-kind">' + f.kind + '</span><span class="fs-name">' + esc(f.name) + '</span><span class="fs-meta">' + esc(f.meta) + "</span></div>";
+        '<div class="explorer"><div class="explorer-tree">';
+      FS_WHITELIST.forEach(function (p) {
+        h += '<div class="is-child fs-quick" data-action="fs-goto" data-path="' + esc(p) + '">' + esc(p) + "</div>";
       });
+      h += '</div><div class="explorer-main"><div class="breadcrumb">' +
+        '<button class="btn btn-ghost btn-sm" data-action="fs-up"' + (fs.parent ? "" : " disabled") + '>← 上级</button>' +
+        '<b>' + esc(fs.path || "/home/zxw") + '</b></div>' +
+        '<div class="fs-list">';
+      if (fs.loading) {
+        h += '<div class="fs-row"><span class="fs-meta">加载中…</span></div>';
+      } else if (fs.error) {
+        h += '<div class="fs-row"><span class="fs-meta" style="color:#e07a5f">' + esc(fs.error) + '</span></div>';
+      } else if (!fs.entries.length) {
+        h += '<div class="fs-row"><span class="fs-meta">空目录</span></div>';
+      } else {
+        fs.entries.forEach(function (f) {
+          var picked = w.dirs.indexOf(f.path) >= 0;
+          var isDir = f.kind === "dir";
+          h += '<div class="fs-row' + (picked ? " is-picked" : "") + '" data-action="' + (isDir ? "wiz-pick-dir" : "fs-noop") + '" data-path="' + esc(f.path) + '">' +
+            '<span class="fs-kind">' + (isDir ? "D" : "F") + '</span><span class="fs-name">' + esc(f.name) + '</span><span class="fs-meta">' + esc(f.meta || "") + "</span></div>";
+        });
+      }
       h += "</div><div class=\"picked-list\">";
       if (!w.dirs.length) h += '<span class="field-hint">尚未选择目录</span>';
       w.dirs.forEach(function (p, i) {
@@ -429,25 +476,47 @@
     }
     w.step += 1;
     renderWizard();
+    // 进入工作目录步：自动加载默认起始目录（真实浏览）
+    if (w.step === 2 && !fs.path) browse("/home/zxw");
   }
 
-  function openQuestion() {
-    var q = {
-      header: "Inkling 2 Mini · 执行复核",
-      question: "执行产物中的测试脚本是否纳入交付文档？",
-      options: [
-        { label: "纳入交付", desc: "测试脚本随 90-report.md 一起交付到 docs/tasks" },
-        { label: "仅留在 git 历史", desc: "交付文档只写结论，脚本靠 commit / tag 追溯" },
-        { label: "不产出测试脚本", desc: "从任务书中移除该要求并重审执行产物" }
-      ]
-    };
+  function openQuestion(ev) {
+    // 有 ev 为真实 question.asked 事件（§7.2）；无参为演示预览
+    var q;
+    if (ev) {
+      var info = (ev.questions && ev.questions[0]) || {};
+      var opts = (info.options || []).map(function (o) {
+        return { label: o.label || o, desc: o.description || "" };
+      });
+      q = {
+        header: info.header || "模型提问",
+        question: info.question || "模型请求补充信息",
+        options: opts.length ? opts : [{ label: "同意", desc: "" }, { label: "拒绝", desc: "" }],
+        request_id: ev.request_id,
+        session_id: ev.session_id
+      };
+      state.qTask = ev.task_id || state.taskView;
+    } else {
+      q = {
+        header: "Inkling 2 Mini · 执行复核",
+        question: "执行产物中的测试脚本是否纳入交付文档？",
+        options: [
+          { label: "纳入交付", desc: "测试脚本随 90-report.md 一起交付到 docs/tasks" },
+          { label: "仅留在 git 历史", desc: "交付文档只写结论，脚本靠 commit / tag 追溯" },
+          { label: "不产出测试脚本", desc: "从任务书中移除该要求并重审执行产物" }
+        ],
+        request_id: null
+      };
+      state.qTask = state.taskView;
+    }
     state.qSelected = -1;
     state.qCustom = "";
+    state.qRequest = q.request_id;
     var h = modalHead("MODEL QUESTION / question.asked", q.header);
     h += '<div class="modal-body"><div class="inline-note"><span>i</span><span>' + esc(q.question) + "</span></div>" +
       '<div class="question-options">';
     q.options.forEach(function (o, i) {
-      h += '<button class="question-option" data-action="q-select" data-index="' + i + '"><span class="rad"></span>' +
+      h += '<button class="question-option" data-action="q-select" data-index="' + i + '" data-label="' + esc(o.label) + '"><span class="rad"></span>' +
         '<span><span class="qo-title">' + esc(o.label) + '</span><span class="qo-desc">' + esc(o.desc) + "</span></span></button>";
     });
     h += '</div><div class="field"><label for="q-custom">自定义回答</label>' +
@@ -459,16 +528,24 @@
   }
 
   function openArtifact(name) {
-    var content = "# " + name + "\n\n> task_id: demo · step: review_C · model: inkling-2-mini-sq-20\n\n" +
-      "## 判定\n\nverdict: PASS\ndivergence: none\nblocking: false\n\n" +
-      "## 摘要\n\n执行产物与融合方案一致，测试命令已记录，未发现越界改动。\n\n" +
-      "## 待办（MINOR）\n\n- 补充一条回滚前的路径核对说明。\n";
     var h = modalHead("ARTIFACT PREVIEW", name);
-    h += '<div class="modal-body"><div class="inline-note"><span>i</span><span>静态预览 · 真实产物由后端读取 worktree 内 MD 文件</span></div>' +
-      '<pre style="margin:16px 0 0;padding:16px;border:1px solid var(--line);border-radius:9px;background:rgba(4,8,20,0.6);font-family:var(--mono);font-size:11px;color:var(--muted);white-space:pre-wrap">' +
-      esc(content) + "</pre></div>" +
+    h += '<div class="modal-body"><pre id="artifact-body" style="margin:16px 0 0;padding:16px;border:1px solid var(--line);border-radius:9px;background:rgba(4,8,20,0.6);font-family:var(--mono);font-size:11px;color:var(--muted);white-space:pre-wrap;max-height:60vh;overflow:auto">加载中…</pre></div>' +
       '<div class="modal-foot"><button class="btn" data-action="modal-close">关闭</button></div>';
     openModal(h);
+    // 真实读取 worktree 内产物 MD（§8 产物预览）
+    if (!state.taskView) {
+      document.getElementById("artifact-body").textContent = "未选中任务";
+      return;
+    }
+    API.fetch("/api/tasks/" + encodeURIComponent(state.taskView) + "/artifact?name=" + encodeURIComponent(name))
+      .then(function (d) {
+        var el = document.getElementById("artifact-body");
+        if (el) el.textContent = d.content || "（空）";
+      })
+      .catch(function (err) {
+        var el = document.getElementById("artifact-body");
+        if (el) el.textContent = "读取失败：" + err.message;
+      });
   }
 
   function openArchive() {
@@ -571,7 +648,11 @@
     }
     switch (act) {
       case "modal-close": closeModal(); break;
-      case "refresh": toast("状态已从后端回放"); break;
+      case "refresh":
+        loadTasks();
+        if (state.taskView) refreshDetail();
+        toast("已从后端重新拉取状态");
+        break;
       case "new-task":
         state.wizard = { step: 1, type: null, dirs: [], settings: "", text: "", attachments: [] };
         renderWizard();
@@ -599,26 +680,56 @@
         }
         setTimeout(refreshDetail, 1200);
         break;
-      case "abort-task": toast("已请求终止：当前会话 abort，任务进入 aborted，不自动重试", "error"); break;
+      case "abort-task":
+        sendControl("abort", state.taskView, { note: "人工终止" }, "已请求终止：任务进入 aborted，不自动重试");
+        break;
       case "archive": openArchive(); break;
-      case "archive-confirm": closeModal(); toast("归档流程已启动：交付 → 删流转件 → squash 合并 → 推送 → 释放"); break;
+      case "archive-confirm":
+        closeModal();
+        // 归档是人工发起的独立流程（§4.2）：真调 HTTP 接口，成功或失败都给明确反馈
+        if (!state.taskView) { toast("未选中任务", "error"); break; }
+        toast("归档中：交付 → 删流转件 → squash 合并 → 推送 → 释放");
+        API.fetch("/api/tasks/" + encodeURIComponent(state.taskView) + "/archive", { method: "POST" })
+          .then(function (r) { toast("归档完成"); refreshDetail(); })
+          .catch(function (err) { toast("归档失败：" + err.message, "error"); });
+        break;
       case "ask-question": openQuestion(); break;
       case "view-artifact": openArtifact(el.dataset.name); break;
       case "q-select":
         state.qSelected = Number(el.dataset.index);
+        state.qLabel = el.dataset.label || "";
         document.querySelectorAll(".question-option").forEach(function (o, i) { o.classList.toggle("is-selected", i === state.qSelected); });
         break;
-      case "q-submit":
+      case "q-submit": {
+        // 优先取自定义回答，否则取选中选项
+        var custom = (document.getElementById("q-custom") || {}).value || "";
+        var ans = custom.trim() || state.qLabel || "";
+        if (!ans) { toast("请选择一个选项或填写自定义回答", "error"); break; }
         closeModal();
-        toast("回答已通过 WS 回传，opencode 继续 (question/reply)");
+        if (state.qRequest) {
+          sendControl("answer_question", state.qTask, { answer: ans, request_id: state.qRequest }, "回答已回传，opencode 继续");
+        } else {
+          toast("演示模式：未连接真实提问", "warn");
+        }
         break;
-      case "q-reject": closeModal(); toast("已拒绝提问，按规则终止任务", "error"); break;
+      }
+      case "q-reject":
+        closeModal();
+        if (state.qRequest) {
+          sendControl("answer_question", state.qTask, { reject: true, request_id: state.qRequest }, "已拒绝提问");
+        } else {
+          toast("已拒绝提问", "warn");
+        }
+        break;
       case "wiz-type": state.wizard.type = el.dataset.type; renderWizard(); break;
       case "wiz-pick-dir":
         var p = el.dataset.path, ix = state.wizard.dirs.indexOf(p);
         if (ix >= 0) state.wizard.dirs.splice(ix, 1); else state.wizard.dirs.push(p);
         renderWizard();
         break;
+      case "fs-goto": browse(el.dataset.path); break;
+      case "fs-up": if (fs.parent) browse(fs.parent); break;
+      case "fs-noop": break;
       case "wiz-remove-dir":
         state.wizard.dirs = state.wizard.dirs.filter(function (x) { return x !== el.dataset.path; });
         renderWizard();
@@ -699,7 +810,13 @@
         break;
       case "close-request": openCloseRequest(); break;
       case "close-ui": closeModal(); toast("仅退出界面：后端与任务继续运行"); break;
-      case "close-stop": closeModal(); toast("已通过 WebSocket 请求后端优雅停止", "warn"); break;
+      case "close-stop":
+        closeModal();
+        // 真停后端：POST /api/shutdown（后端延迟 0.4s 自杀，先返响应）
+        API.fetch("/api/shutdown", { method: "POST" })
+          .then(function () { toast("后端已停止"); })
+          .catch(function () { toast("后端已停止或连接中断", "warn"); });
+        break;
       case "vault-soon": toast("保险柜功能待后续细化"); break;
       default: break;
     }

@@ -37,8 +37,15 @@ async def _confirm_taskbook(task_id: str, payload: dict[str, Any]) -> dict[str, 
 
 
 async def _answer_question(task_id: str, payload: dict[str, Any]) -> dict[str, Any]:
-    # 骨架：真实实现需经 opencode SDK 的 question/{requestID}/reply 转发
-    return {"note": "answer_question 待接入 opencode SDK", "echo": payload}
+    """回答模型提问（§7.2）：WS 收到答案 → 调 opencode SDK reply。"""
+    from . import pipeline
+
+    if payload.get("reject"):
+        return pipeline.worker.reject_question(payload.get("request_id"))
+    answer = payload.get("answer")
+    if answer is None or (isinstance(answer, str) and not answer.strip()):
+        raise ValueError("回答不能为空")
+    return pipeline.worker.answer_question(answer, payload.get("request_id"))
 
 
 ACTIONS: dict[str, Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]] = {
