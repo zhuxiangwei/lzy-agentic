@@ -36,6 +36,8 @@ launch_shell() {
   # wsl.conf 可能设 appendWindowsPath=false，PATH 里没有 powershell.exe 时退回完整路径
   local ps_exe
   ps_exe="$(command -v powershell.exe || echo /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe)"
+  # Tauri 单实例：旧进程存活时新进程只唤醒旧窗口、不重载页面；先杀旧壳保证加载新版本
+  "$ps_exe" -NoProfile -Command "taskkill /F /IM 'LZY Agentic.exe'" >/dev/null 2>&1 || true
   if "$ps_exe" -NoProfile -Command "\$env:LZY_SHELL_URL='$URL'; Start-Process -FilePath '$SHELL_EXE'" >/dev/null 2>&1; then
     echo "已拉起壳子：$SHELL_EXE"
   else
