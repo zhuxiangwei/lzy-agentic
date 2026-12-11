@@ -2,7 +2,7 @@
 
 WSL 任务工作台：把需求整理成任务书，组织多个本地模型做方案、执行与审核，并通过 Web 界面操作。
 
-> 当前状态：v4 设计已定稿并进入实施。后端 WSL 源码运行、前端页面与 Tauri 2 Shell 已落地（`backend/`、`web/`、`gui/`），Shell 可打包 msi / nsis。
+> 当前状态：web 第一版完成。后端 WSL 源码运行、前端纯 2D 贴图场景（`web/`）与 Tauri 2 Shell（`gui/`，可打包 msi / nsis）均已落地；设计见 v4 总设计。
 
 ## 架构
 

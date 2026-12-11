@@ -51,7 +51,7 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 /* 视差层：静态贴图预烘焙（scripts/gen_space_assets.py），运行时仅 transform 平移 */
 .space-layer { position: absolute; inset: -28px; will-change: transform; }
 .layer-deep { background: url("assets/bg-stars.webp") center / cover no-repeat; }
-.layer-planets, .layer-station { inset: 0; }
+.layer-planets { inset: 0; }
 /* 行星：超远视角小盘体，尺寸上限 6.7vmin（屏幕高度 1/15 以内） */
 .p-planet { position: absolute; transform: translate(-50%, -50%); }
 .p-mercury { left: 16vw; top: 56vh; width: 1.6vmin; }
