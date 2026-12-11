@@ -121,6 +121,20 @@ async def api_archive_task(task_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=500, detail=str(exc))
 
 
+@app.post("/api/tasks/{task_id}/run")
+async def api_run_task(task_id: str) -> dict[str, Any]:
+    """启动执行阶段（§7）：后台 worker 跑，HTTP 不阻塞。"""
+    from . import pipeline
+
+    if not tasks.get_task(task_id):
+        raise HTTPException(status_code=404, detail="task not found")
+    try:
+        pipeline.worker.start_execution(task_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    return {"started": True, "task_id": task_id}
+
+
 from . import infra  # noqa: E402  基础设施与文件选择器路由
 
 
