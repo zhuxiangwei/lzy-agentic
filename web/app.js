@@ -207,6 +207,8 @@
       "<span>cwd <code>" + esc(t.cwd) + "</code></span><span>branch <code>" + esc(t.branch || "—") + "</code></span>" +
       "<span>基于 <code>" + esc(t.base_branch || "—") + "</code></span></div></div>" +
       '<div class="head-actions">' +
+      '<button class="btn btn-primary btn-sm" data-action="gen-taskbook"' + (t.status !== "draft" ? " disabled" : "") + '>生成任务书</button>' +
+      '<button class="btn btn-primary btn-sm" data-action="confirm-taskbook"' + (t.status !== "taskbook_review" ? " disabled" : "") + '>确认任务书</button>' +
       '<button class="btn btn-danger btn-sm" data-action="abort-task"' + (t.status === "done" || t.status === "aborted" ? " disabled" : "") + '>终止任务</button>' +
       '<button class="btn btn-primary btn-sm" data-action="archive"' + (t.status !== "done" ? " disabled" : "") + '>归档任务</button>' +
       "</div></div></div>";
@@ -559,6 +561,14 @@
     }
     var act = el.dataset.action;
     if (act === "backdrop-close") { if (e.target === el) closeModal(); return; }
+    // 详情页局部刷新：拉最新任务后重绘（生成/确认任务书后调用）
+    function refreshDetail() {
+      if (!state.taskView) return;
+      API.fetch("/api/tasks/" + encodeURIComponent(state.taskView)).then(function (d) {
+        state.taskDetail = d;
+        renderApp();
+      }).catch(function () {});
+    }
     switch (act) {
       case "modal-close": closeModal(); break;
       case "refresh": toast("状态已从后端回放"); break;
@@ -576,6 +586,19 @@
         }).catch(function () {});
         break;
       case "back-tasks": state.taskView = null; state.taskDetail = null; renderApp(); break;
+      case "gen-taskbook":
+        toast("已触发：Ornith 生成任务书（步骤 A）");
+        API.fetch("/api/tasks/" + encodeURIComponent(el.dataset.id || state.taskView) + "/taskbook", { method: "POST" })
+          .then(function () { setTimeout(refreshDetail, 1200); })
+          .catch(function (err) { toast("触发失败：" + err.message, "error"); });
+        break;
+      case "confirm-taskbook":
+        toast("已确认任务书，进入方案流水线（B）");
+        if (API.ws && API.ws.readyState === 1) {
+          API.ws.send(JSON.stringify({ type: "control", action: "confirm_taskbook", task_id: state.taskView, payload: {} }));
+        }
+        setTimeout(refreshDetail, 1200);
+        break;
       case "abort-task": toast("已请求终止：当前会话 abort，任务进入 aborted，不自动重试", "error"); break;
       case "archive": openArchive(); break;
       case "archive-confirm": closeModal(); toast("归档流程已启动：交付 → 删流转件 → squash 合并 → 推送 → 释放"); break;

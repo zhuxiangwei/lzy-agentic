@@ -27,9 +27,13 @@ async def _archive(task_id: str, payload: dict[str, Any]) -> dict[str, Any]:
 
 
 async def _confirm_taskbook(task_id: str, payload: dict[str, Any]) -> dict[str, Any]:
-    # 骨架：真实实现需驱动流水线进入方案阶段，这里只推进状态
-    updated = tasks.set_status(task_id, "plan_dual", "任务书已确认")
-    return {"status": "plan_dual", "found": bool(updated)}
+    """确认任务书：可带编辑内容；打 tag 后启动方案流水线（§7 步骤 B）。"""
+    from . import pipeline
+
+    edited = payload.get("edited") if isinstance(payload, dict) else None
+    result = pipeline.worker.confirm_taskbook(task_id, edited)
+    return {"status": result.get("status", "plan_dual"), "found": True,
+            "started": result.get("started", False)}
 
 
 async def _answer_question(task_id: str, payload: dict[str, Any]) -> dict[str, Any]:

@@ -121,6 +121,20 @@ async def api_archive_task(task_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=500, detail=str(exc))
 
 
+@app.post("/api/tasks/{task_id}/taskbook")
+async def api_taskbook(task_id: str) -> dict[str, Any]:
+    """步骤 A：Ornith 生成+审核任务书（后台跑，HTTP 不阻塞）。"""
+    from . import pipeline
+
+    if not tasks.get_task(task_id):
+        raise HTTPException(status_code=404, detail="task not found")
+    try:
+        pipeline.worker.start_taskbook(task_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    return {"started": True, "task_id": task_id}
+
+
 @app.post("/api/tasks/{task_id}/run")
 async def api_run_task(task_id: str) -> dict[str, Any]:
     """启动执行阶段（§7）：后台 worker 跑，HTTP 不阻塞。"""

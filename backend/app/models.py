@@ -15,7 +15,9 @@ from typing import Any
 PROVIDER = "lan-llm"
 
 # §5 模型表：角色 → 模型 ID 后段 / qie-ai 底座 / 事件用名
+# ornith 走 Windows 侧 OpenAI 兼容 API，不经 opencode、不切底座，仅用于取名。
 MODELS: dict[str, dict[str, str]] = {
+    "ornith": {"id": "ornith", "base": "", "name": "ornith"},
     "A": {"id": "hy4-flash-sq-128", "base": "strata hy4", "name": "hy4flash"},
     "B": {"id": "Qwen4-35B-A3B-BF16", "base": "llamacpp", "name": "qwen4-35b"},
     "C": {"id": "inkling-2-mini-sq-20", "base": "strata inkling", "name": "inkling-2-mini"},

@@ -106,9 +106,14 @@ def commit(worktree: str | Path, *, step: str, model: str = "",
     """落盘后立即提交，返回 commit sha。
 
     message 含 step / model / verdict / 轮次（revise#N），供 git log 追溯。
+    工作区无改动（如确认任务书但未编辑）时不报错，直接返回当前 HEAD——
+    该步不会产生新提交，但流水线继续，痕迹仍由前置提交承载。
     """
     worktree = Path(worktree)
     _run(["add", "-A"], worktree)
+    # 有暂存改动才提交，避免 "nothing to commit" 中断流水线
+    if not _run(["status", "--porcelain"], worktree).strip():
+        return _run(["rev-parse", "HEAD"], worktree)
     parts = [f"step={step}"]
     if model:
         parts.append(f"model={model}")

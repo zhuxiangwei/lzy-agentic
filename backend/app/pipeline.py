@@ -1,8 +1,13 @@
-"""流水线 worker（§7）：后台单任务驱动，跑核心流水线执行阶段（步骤 C）。
+"""流水线 worker（§7）：后台单任务驱动，跑核心流水线。
 
-A 执行 → B 审核/就地修正 → C 复核。每步 models.switch_model 切 qie-ai 底座，
-opencode 跑，产出落盘 + commit/tag + 状态推进 + verdict 判定（§6）。
-方案/终审阶段待接入。
+向导建任务后依次：
+- 步骤 A 任务书：Ornith 生成 + 就地审核 → 等用户确认（confirm_taskbook）
+- 步骤 B 方案：A/B 出双方案 → C 融合 → A/B 复核接受度
+- 步骤 C 执行：A 执行 → B 审核/就地修正 → C 复核
+- 步骤 D 终审：D 终审 → done
+
+每步 models.switch_model 切 qie-ai 底座，opencode 跑，产出落盘 + commit/tag
++ 状态推进 + verdict 判定（§6）。任一阻塞终止任务，不进归档。
 """
 from __future__ import annotations
 
@@ -12,6 +17,7 @@ from typing import Any
 
 from . import gitops, models, tasks
 from .opencode import OpenCodeClient, OpenCodeError
+from .ornith import OrnithClient, OrnithError
 from .verdict import parse_verdict
 
 
@@ -26,14 +32,197 @@ class PipelineWorker:
     def busy(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
 
-    def start_execution(self, task_id: str) -> None:
-        """后台启动执行阶段（全局单任务串行）。"""
+    def _spawn(self, target: Any, *args: Any) -> None:
         if self.busy:
-            raise ValueError("已有任务在执行")
+            raise ValueError("已有任务在流水线中")
         self._stop.clear()
-        self._thread = threading.Thread(
-            target=self._run, args=(task_id,), daemon=True)
+        self._thread = threading.Thread(target=target, args=args, daemon=True)
         self._thread.start()
+
+    # ── 步骤 A：任务书（Ornith，不经 opencode） ──
+    def start_taskbook(self, task_id: str) -> None:
+        self._spawn(self._run_taskbook, task_id)
+
+    def start_execution(self, task_id: str) -> None:
+        """单独启动执行阶段（步骤 C→D），用于方案已就绪后的重跑。"""
+        self._spawn(self._run, task_id)
+
+    def _run_taskbook(self, task_id: str) -> None:
+        try:
+            task = tasks.get_task(task_id)
+            if not task:
+                raise ValueError("任务不存在")
+            self._taskbook_stage(task)
+            # 停在 taskbook_review，等人工确认（confirm_taskbook）
+        except Exception as exc:
+            tasks.record_event(task_id, "error", f"任务书阶段异常: {exc}")
+            tasks.set_status(task_id, "aborted", f"任务书阶段异常: {exc}")
+
+    def _taskbook_stage(self, task: dict[str, Any]) -> None:
+        task_id = task["id"]
+        storage = Path(task["storage_dir"])
+        name = models.model_name("ornith")
+        storage.mkdir(parents=True, exist_ok=True)
+
+        tasks.set_status(task_id, "taskbook_review", "任务书生成中")
+        tasks.record_event(task_id, "info", "Ornith 生成任务书",
+                           step="taskbook_generate", model=name)
+        oc = OrnithClient()
+        try:
+            oc.ensure_started()
+            # 生成：读需求 + 附件清单，产出任务书
+            book = oc.chat(self._prompt_taskbook(task))
+            (storage / "01-taskbook.md").write_text(book.strip() + "\n", encoding="utf-8")
+            gitops.commit(task["worktree_path"], step="taskbook_generate",
+                          model=name, note="任务书生成版")
+            gitops.add_tag(task["worktree_path"], task_id, "taskbook-generated")
+            tasks.record_event(task_id, "info", "任务书生成完成",
+                               step="taskbook_generate", model=name,
+                               artifact="01-taskbook.md")
+            # 就地审核（输出短，压低 max_tokens 省时间）；必须把任务书正文喂进去
+            review = oc.chat(
+                self._prompt_taskbook_review(task, book), max_tokens=8192)
+            (storage / "01-taskbook-review.md").write_text(
+                review.strip() + "\n", encoding="utf-8")
+            verdict = parse_verdict(review)
+            gitops.commit(task["worktree_path"], step="taskbook_review",
+                          model=name, verdict=verdict.verdict, note="任务书审核")
+            tasks.record_event(
+                task_id, "info" if not verdict.is_blocking else "warn",
+                f"任务书审核结论 {verdict.verdict}",
+                step="taskbook_review", model=name,
+                artifact="01-taskbook-review.md", verdict=verdict.verdict)
+            if verdict.is_blocking:
+                # 按 §7.2：模型以结构化提问请求补充；此处退化为等人工编辑后重新生成
+                self._ask_or_fallback(task, verdict)
+        finally:
+            oc.stop()  # 用完立即释放（§5：任务书确认后停止）
+
+    def _ask_or_fallback(self, task: dict[str, Any], verdict: Any) -> None:
+        """任务书审核阻塞：按 §7.2 应弹列表框请用户补充。
+
+        当前实现：把阻塞问题落成提示事件，任务停在 taskbook_review，
+        等用户编辑 01-taskbook.md 后重新生成（人工断点）。
+        """
+        tasks.record_event(
+            task["id"], "warn",
+            f"任务书审核阻塞：{verdict.reasons[:200] or verdict.error}；"
+            f"请编辑任务书后重新生成，或人工确认",
+            step="taskbook_review", verdict=verdict.verdict)
+
+    def confirm_taskbook(self, task_id: str, edited: str | None = None) -> dict[str, Any]:
+        """用户确认任务书：可选写入编辑版 → 打 tag taskbook-confirmed → 启动方案流水线。"""
+        task = tasks.get_task(task_id)
+        if not task:
+            raise ValueError("任务不存在")
+        if task["status"] not in ("taskbook_review",):
+            raise ValueError(f"当前状态 {task['status']} 不可确认任务书")
+        storage = Path(task["storage_dir"])
+        if edited is not None and edited.strip():
+            (storage / "01-taskbook.md").write_text(edited.strip() + "\n",
+                                                    encoding="utf-8")
+        gitops.commit(task["worktree_path"], step="taskbook_confirm",
+                      model="human", note="用户确认任务书")
+        gitops.add_tag(task["worktree_path"], task_id, "taskbook-confirmed")
+        tasks.record_event(task_id, "info", "任务书已确认，进入方案流水线",
+                           step="taskbook_confirm", model="human")
+        # 异步启动方案阶段（B1→B2→B3→C→D）
+        self._spawn(self._run_after_confirm, task_id)
+        return {"status": "plan_dual", "started": True}
+
+    # ── 步骤 B 起，串起后续全流程 ──
+    def _run_after_confirm(self, task_id: str) -> None:
+        try:
+            task = tasks.get_task(task_id)
+            if not task:
+                raise ValueError("任务不存在")
+            if not self._plan_stage(task):
+                return  # 方案阶段终止
+            self._execution_stage(task)
+            self._review_stage_B(task)
+            self._review_stage_C(task)
+            self._final_review_D(task)
+        except Exception as exc:
+            tasks.record_event(task_id, "error", f"流水线异常: {exc}")
+            tasks.set_status(task_id, "aborted", f"流水线异常: {exc}")
+
+    def _plan_stage(self, task: dict[str, Any]) -> bool:
+        """步骤 B：A/B 双方案 → C 融合 → A/B 复核。返回 False 表示已终止。"""
+        task_id = task["id"]
+        worktree = Path(task["worktree_path"])
+        storage = Path(task["storage_dir"])
+        book = (storage / "01-taskbook.md").read_text(encoding="utf-8")
+
+        # B1：A、B 各出方案
+        tasks.set_status(task_id, "plan_dual", "A/B 出双方案")
+        for role, out in (("A", "10-plan-hy4flash.md"), ("B", "11-plan-qwen4.md")):
+            name = models.model_name(role)
+            tasks.record_event(task_id, "info", f"{role} 出方案",
+                               step="plan_dual", model=name)
+            model = models.switch_model(role)
+            self._run_model(worktree, model, self._prompt_plan(task, book, role),
+                            storage / out)
+            gitops.commit(worktree, step="plan_dual", model=name, note=f"方案 {role}")
+
+        # B2：C 融合
+        tasks.set_status(task_id, "plan_merge", "C 融合方案")
+        tasks.record_event(task_id, "info", "C 融合两份方案",
+                           step="plan_merge", model=models.model_name("C"))
+        model = models.switch_model("C")
+        merged = self._run_model(worktree, model, self._prompt_merge(task),
+                                 storage / "12-plan-merged.md")
+        verdict = parse_verdict(merged)
+        gitops.commit(worktree, step="plan_merge", model=models.model_name("C"),
+                      verdict=verdict.verdict, note="融合方案")
+        tasks.record_event(
+            task_id, "info" if not verdict.should_abort else "error",
+            f"融合结论 {verdict.verdict} / 分歧 {verdict.divergence}",
+            step="plan_merge", model=models.model_name("C"),
+            artifact="12-plan-merged.md", verdict=verdict.verdict)
+        if verdict.should_abort:
+            self._abort_with_report(task, "plan_merge", verdict)
+            return False
+        gitops.add_tag(worktree, task_id, "plan-merged")
+
+        # B3：A、B 复核接受度
+        tasks.set_status(task_id, "plan_confirm", "A/B 复核融合方案")
+        for role, out in (("A", "13-confirm-hy4flash.md"), ("B", "14-confirm-qwen4.md")):
+            name = models.model_name(role)
+            tasks.record_event(task_id, "info", f"{role} 复核融合方案",
+                               step="plan_confirm", model=name)
+            model = models.switch_model(role)
+            text = self._run_model(worktree, model,
+                                   self._prompt_confirm_plan(task, role),
+                                   storage / out)
+            v = parse_verdict(text)
+            gitops.commit(worktree, step="plan_confirm", model=name,
+                          verdict=v.verdict, note=f"复核 {role}")
+            tasks.record_event(
+                task_id, "info" if not v.is_blocking else "error",
+                f"{role} 复核结论 {v.verdict}",
+                step="plan_confirm", model=name, artifact=out, verdict=v.verdict)
+            if v.is_blocking:
+                self._abort_with_report(task, "plan_confirm", v)
+                return False
+        gitops.add_tag(worktree, task_id, "plan-accepted")
+        tasks.record_event(task_id, "info", "融合方案通过双模型复核，进入执行",
+                           step="plan_confirm")
+        return True
+
+    def _abort_with_report(self, task: dict[str, Any], step: str, verdict: Any) -> None:
+        """终止任务并写 90-report（不归档，人工自行收拾）。"""
+        task_id = task["id"]
+        storage = Path(task["storage_dir"])
+        (storage / "90-report.md").write_text(
+            f"# 任务终止报告\n\n终止于 {step}：{verdict.verdict}\n"
+            f"分歧：{verdict.divergence}\n\n{verdict.reasons}\n",
+            encoding="utf-8")
+        gitops.commit(task["worktree_path"], step=step,
+                      model="", verdict=verdict.verdict, note="终止报告")
+        tasks.record_event(task_id, "error", f"任务终止：{verdict.verdict}",
+                           step=step, artifact="90-report.md",
+                           verdict=verdict.verdict)
+        tasks.set_status(task_id, "aborted", f"{step} 未通过")
 
     def abort(self) -> None:
         self._stop.set()
@@ -255,6 +444,72 @@ class PipelineWorker:
             f"verdict: PASS|MINOR|MAJOR|REJECT\n"
             f"divergence: none|minor|major\nblocking: true|false\n"
             f"reasons: |\n  问题说明\nrequired_changes: |\n  改进项\n"
+        )
+
+    # ── 步骤 A：任务书（Ornith，直接返回正文，不写文件） ──
+    @staticmethod
+    def _prompt_taskbook(task: dict[str, Any]) -> str:
+        refs = "、".join(task.get("ref_dirs") or []) or "无"
+        return (
+            f"你是任务书生成模型。请为以下任务撰写一份结构化任务书（Markdown）。\n\n"
+            f"任务标题：{task['title']}\n"
+            f"任务类型：{task['type']}\n"
+            f"工作目录：{task['cwd']}\n"
+            f"参考目录：{refs}\n\n"
+            f"任务书需包含：目标、范围与边界、交付物、约束与风险、验收标准、执行步骤。\n"
+            f"直接输出任务书正文，不要解释、不要写文件名。"
+        )
+
+    @staticmethod
+    def _prompt_taskbook_review(task: dict[str, Any], book: str) -> str:
+        return (
+            f"你是任务书审核模型。审核下列任务书是否完整、可执行、无矛盾。\n"
+            f"任务类型：{task['type']}；工作目录：{task['cwd']}。\n\n"
+            f"===== 待审核任务书 =====\n{book}\n===== 任务书结束 =====\n\n"
+            f"若发现阻塞问题，写清缺什么、需要用户补充什么信息。\n"
+            f"回答末尾必须包含结构化判定 YAML：\n"
+            f"verdict: PASS|MINOR|MAJOR|REJECT\nblocking: true|false\n"
+            f"reasons: |\n  问题说明\nrequired_changes: |\n  需要补充的信息\n"
+        )
+
+    # ── 步骤 B：方案 ──
+    @staticmethod
+    def _prompt_plan(task: dict[str, Any], book: str, role: str) -> str:
+        storage = task["storage_dir"]
+        out = "10-plan-hy4flash.md" if role == "A" else "11-plan-qwen4.md"
+        return (
+            f"你是方案模型 {role}。基于下面的任务书，产出详细技术方案。\n"
+            f"用 write 工具把方案写入：{storage}/{out}\n"
+            f"方案需覆盖：技术选型、实施步骤、文件/模块改动清单、风险与回滚。\n\n"
+            f"===== 任务书 =====\n{book}\n"
+        )
+
+    @staticmethod
+    def _prompt_merge(task: dict[str, Any]) -> str:
+        storage = task["storage_dir"]
+        return (
+            f"你是融合模型 C。阅读两份方案：\n"
+            f"  {storage}/10-plan-hy4flash.md\n  {storage}/11-plan-qwen4.md\n"
+            f"审核并融合为唯一一份方案，用 write 工具写入：{storage}/12-plan-merged.md\n\n"
+            f"若两份方案存在**严重分歧**（关键技术路线不可调和），不要强行融合，"
+            f"在报告末尾给出 divergence: major 判定。\n"
+            f"报告末尾必须包含结构化判定 YAML：\n"
+            f"verdict: PASS|MINOR|MAJOR|REJECT\n"
+            f"divergence: none|minor|major\nblocking: true|false\n"
+            f"reasons: |\n  说明\nrequired_changes: |\n  改进\n"
+        )
+
+    @staticmethod
+    def _prompt_confirm_plan(task: dict[str, Any], role: str) -> str:
+        storage = task["storage_dir"]
+        out = "13-confirm-hy4flash.md" if role == "A" else "14-confirm-qwen4.md"
+        return (
+            f"你是方案复核模型 {role}。阅读融合方案 {storage}/12-plan-merged.md，"
+            f"判断是否接受它作为最终执行依据（用 write 工具把结论写入：{storage}/{out}）。\n"
+            f"接受则 verdict: PASS；不接受则 verdict: MAJOR 并说明理由。\n"
+            f"结论末尾必须包含结构化判定 YAML：\n"
+            f"verdict: PASS|MINOR|MAJOR|REJECT\nblocking: true|false\n"
+            f"reasons: |\n  说明\nrequired_changes: |\n  改进\n"
         )
 
 
