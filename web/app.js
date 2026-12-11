@@ -662,220 +662,71 @@
     if (e.key === "Escape") closeModal();
   });
 
-  // ── 太空场景：太阳系超远视角（静态贴图 + 轻量动态层）──────────
-  // 天体全部为离线烘焙小贴图（scripts/gen_space_assets.py 生成到 web/assets/），
-  // 运行时不做逐像素绘制；canvas 只画星点闪烁/星尘/流星；视差与月球公转
-  // （含月相切换、地球遮挡）用 transform 与贴图切换实现。
-  var EARTH_X = 52, EARTH_Y = 60, EARTH_R = 2.75;  // % 视口 / vmin：地球锚点与盘半径
-  var MOON_A = 4.2, MOON_B = 1.6, MOON_TILT = 0.2;  // vmin：月球轨道半轴与倾角
-  var MOON_SPEED = 0.0000105;                         // 公转周期约 600s
-
+  // ── 太空场景：纯 2D 贴图 + 合成器动画（零逐帧脚本、无 canvas）──
+  // 天体/星场/星尘全部为离线烘焙贴图（scripts/gen_space_assets.py 生成到 web/assets/）；
+  // 星点闪烁用静态 <img> + CSS opacity 关键帧，星尘单层水平平移；
+  // 视差只在鼠标移动未收敛期间泵 rAF，收敛即停——空闲时 GPU 只剩基础合成。
   function initSpaceScene() {
-    var canvas = document.getElementById("star-canvas");
-    if (!canvas) return;
-    var ctx = canvas.getContext("2d", { alpha: true });
-    if (!ctx) return;
+    if (new URLSearchParams(location.search).get("nobg") === "1") {
+      var sf = document.querySelector(".starfield");
+      if (sf) sf.style.display = "none";
+      return;
+    }
     var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    var w = 0, h = 0;
-    var px = 0, py = 0, tpx = 0, tpy = 0;
-    var near = [], dust = [], comets = [];
-    var t0 = 0, last = 0, raf = 0, nextComet = 3000;
-    var FRAME = 1000 / 30;
-    var sprites = [];
     var layers = [].slice.call(document.querySelectorAll(".starfield .space-layer"));
-    var moonEl = document.querySelector(".p-moon");
+    var twinkleLayer = document.getElementById("twinkle-layer");
 
-    function loadSprites() {
-      ["assets/star-cool.png", "assets/star-warm.png"].forEach(function (src, i) {
-        var im = new Image();
-        im.onload = function () { sprites[i] = im; };
-        im.src = src;
-      });
+    // 星点闪烁：26 个静态星点，独立时长/延迟/不透明度区间，合成器驱动
+    if (twinkleLayer) {
+      for (var i = 0; i < 26; i++) {
+        var im = document.createElement("img");
+        im.className = "tw-star";
+        im.src = Math.random() < 0.12 ? "assets/star-warm.png" : "assets/star-cool.png";
+        im.style.left = (Math.random() * 100).toFixed(2) + "%";
+        im.style.top = (Math.random() * 100).toFixed(2) + "%";
+        var sz = (6 + Math.random() * 14).toFixed(1);
+        im.style.width = sz + "px";
+        im.style.height = sz + "px";
+        im.style.setProperty("--tw", (2.4 + Math.random() * 2.6).toFixed(2) + "s");
+        im.style.setProperty("--td", (-Math.random() * 5).toFixed(2) + "s");
+        im.style.setProperty("--o0", (0.15 + Math.random() * 0.25).toFixed(2));
+        im.style.setProperty("--o1", (0.6 + Math.random() * 0.35).toFixed(2));
+        twinkleLayer.appendChild(im);
+      }
     }
 
-    function build() {
-      near = []; dust = [];
-      var area = Math.max(0.4, (w * h) / (1440 * 860));
-      var i, nn = Math.round(26 * area);
-      for (i = 0; i < nn; i++) {
-        near.push({
-          x: Math.random(), y: Math.random(),
-          s: 0.5 + Math.random() * 1.2,
-          a: 0.35 + Math.random() * 0.5,
-          tw: Math.random() * 6.283, tws: 0.4 + Math.random() * 1.2,
-          sp: Math.random() < 0.12 ? 1 : 0
-        });
-      }
-      var nd = Math.round(54 * area);
-      for (i = 0; i < nd; i++) {
-        dust.push({
-          x: Math.random(), y: Math.random(), r: 0.4 + Math.random() * 1.1,
-          vy: 0.004 + Math.random() * 0.012, a: 0.04 + Math.random() * 0.10,
-          ph: Math.random() * 6.283
-        });
-      }
-      comets = [];
-    }
-
-    function applyParallax() {
+    // 视差：仅鼠标移动且未收敛时泵 rAF
+    var px = 0, py = 0, tpx = 0, tpy = 0, raf = 0;
+    function applyLayers() {
       for (var i = 0; i < layers.length; i++) {
         var d = parseFloat(layers[i].dataset.depth || "0");
         layers[i].style.transform =
           "translate3d(" + (px * 20 * d).toFixed(2) + "px," + (py * 20 * d).toFixed(2) + "px,0)";
       }
     }
-
-    // 月球：绕地球公转；月相按轨道角切换（画外太阳在左：p0 新月 → p4 满）；
-    // 转到地球背面时按深度隐藏/置底，实现遮挡
-    var moonSrc = -1;
-    function placeMoon(t) {
-      if (!moonEl) return;
-      var vmin = Math.min(w, h) / 100;
-      var a = t * MOON_SPEED;
-      var ct = Math.cos(MOON_TILT), st = Math.sin(MOON_TILT);
-      var ox = MOON_A * Math.cos(a), oy = MOON_B * Math.sin(a);
-      var xr = (ox * ct - oy * st) * vmin;
-      var yr = (ox * st + oy * ct) * vmin;
-      var cx = EARTH_X / 100 * w + xr, cy = EARTH_Y / 100 * h + yr;
-      var behind = Math.sin(a) < 0;
-      moonEl.style.visibility =
-        (behind && Math.hypot(xr, yr) < EARTH_R * vmin * 0.95) ? "hidden" : "visible";
-      moonEl.style.zIndex = behind ? "0" : "2";
-      var depth = (Math.sin(a) + 1) / 2;
-      moonEl.style.transform =
-        "translate(" + cx.toFixed(1) + "px," + cy.toFixed(1) + "px) scale(" + (0.85 + 0.3 * depth).toFixed(3) + ")";
-      var k = Math.round(Math.abs((a % 6.283185) - Math.PI) / Math.PI * 16) % 32;
-      if (k !== moonSrc) {
-        moonSrc = k;
-        moonEl.src = "assets/moon-p" + String(k).padStart(2, "0") + ".webp";
-      }
-    }
-
-    function drawStars(t, dt) {
-      var ox = -px * 12, oy = -py * 12;
-      for (var i = 0; i < near.length; i++) {
-        var s = near[i];
-        s.y += dt * 0.004;
-        if (s.y > 1) s.y -= 1;
-        var x = (s.x * w + ox + w) % w, y = s.y * h + oy;
-        var tw = 0.55 + 0.45 * Math.sin(t * 0.0012 * s.tws + s.tw);
-        var size = s.s * 2.6;
-        var im = sprites[s.sp];
-        if (!im) continue;
-        ctx.globalAlpha = s.a * tw;
-        ctx.drawImage(im, x - size, y - size, size * 2, size * 2);
-      }
-      ctx.globalAlpha = 1;
-    }
-
-    function drawDust(t, dt) {
-      ctx.globalCompositeOperation = "screen";
-      for (var i = 0; i < dust.length; i++) {
-        var p = dust[i];
-        p.y -= p.vy * dt;
-        if (p.y < -0.02) { p.y = 1.02; p.x = Math.random(); }
-        var x = p.x * w - px * 18, y = p.y * h - py * 18;
-        var a = p.a * (0.5 + 0.5 * Math.sin(t * 0.001 + p.ph));
-        ctx.fillStyle = "rgba(180,208,250," + a + ")";
-        ctx.fillRect(x, y, p.r, p.r);
-      }
-      ctx.globalCompositeOperation = "source-over";
-    }
-
-    function spawnComet() {
-      var fromLeft = Math.random() > 0.5;
-      var fire = Math.random() < 0.12;
-      comets.push({
-        x: fromLeft ? -0.1 : 1.1, y: Math.random() * 0.4,
-        vx: (fromLeft ? 1 : -1) * (0.4 + Math.random() * 0.3),
-        vy: 0.1 + Math.random() * 0.12,
-        life: 0, max: 2.2 + Math.random() * 1.2, len: 0.13 + Math.random() * 0.08,
-        fire: fire
+    function pump() {
+      if (raf || reduced) return;
+      raf = requestAnimationFrame(function step() {
+        px += (tpx - px) * 0.12;
+        py += (tpy - py) * 0.12;
+        applyLayers();
+        if (Math.abs(tpx - px) + Math.abs(tpy - py) > 0.002) {
+          raf = requestAnimationFrame(step);
+        } else {
+          px = tpx; py = tpy; applyLayers(); raf = 0;
+        }
       });
     }
-
-    function drawComets(dt) {
-      if (!comets.length) return;
-      ctx.globalCompositeOperation = "lighter";
-      for (var i = comets.length - 1; i >= 0; i--) {
-        var c = comets[i];
-        c.life += dt; c.x += c.vx * dt; c.y += c.vy * dt;
-        var fade = Math.sin(Math.min(1, c.life / c.max) * Math.PI);
-        var hx = c.x * w, hy = c.y * h;
-        var tx = (c.x - c.vx * c.len) * w, ty = (c.y - c.vy * c.len) * h;
-        var lg = ctx.createLinearGradient(hx, hy, tx, ty);
-        if (c.fire) {
-          lg.addColorStop(0, "rgba(255,196,120," + (0.75 * fade) + ")");
-          lg.addColorStop(1, "rgba(255,110,50,0)");
-        } else {
-          lg.addColorStop(0, "rgba(220,238,255," + (0.6 * fade) + ")");
-          lg.addColorStop(1, "rgba(130,186,255,0)");
-        }
-        ctx.strokeStyle = lg; ctx.lineWidth = c.fire ? 2.1 : 1.5; ctx.lineCap = "round";
-        ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(tx, ty); ctx.stroke();
-        ctx.fillStyle = c.fire ? "rgba(255,236,200," + (0.9 * fade) + ")" : "rgba(235,246,255," + (0.85 * fade) + ")";
-        ctx.beginPath(); ctx.arc(hx, hy, c.fire ? 1.8 : 1.4, 0, 6.283); ctx.fill();
-        if (c.life > c.max || c.x < -0.4 || c.x > 1.4) comets.splice(i, 1);
-      }
-      ctx.globalCompositeOperation = "source-over";
+    if (!reduced) {
+      window.addEventListener("mousemove", function (e) {
+        tpx = (e.clientX / window.innerWidth - 0.5) * 2;
+        tpy = (e.clientY / window.innerHeight - 0.5) * 2;
+        pump();
+      });
     }
-
-    function resize() {
-      var scale = Math.min(window.devicePixelRatio || 1, 1.5);
-      w = window.innerWidth; h = window.innerHeight;
-      canvas.width = Math.round(w * scale);
-      canvas.height = Math.round(h * scale);
-      canvas.style.width = w + "px";
-      canvas.style.height = h + "px";
-      ctx.setTransform(scale, 0, 0, scale, 0, 0);
-      build();
-    }
-
-    function draw(now) {
-      raf = requestAnimationFrame(draw);
-      if (!last) { last = now; return; }
-      var delta = now - last;
-      if (delta < FRAME) return;
-      last = now;
-      var dt = Math.min(delta / 1000, 0.06);
-      t0 += dt * 1000;
-      // 视差只响应鼠标：空闲时图层 transform 恒定，合成器可跳过全屏重合成（省 GPU）
-      px += (tpx - px) * 0.045; py += (tpy - py) * 0.045;
-      applyParallax();
-      placeMoon(t0);
-      ctx.clearRect(0, 0, w, h);
-      drawStars(t0, dt);
-      drawDust(t0, dt);
-      if (t0 > nextComet) { spawnComet(); nextComet = t0 + 6000 + Math.random() * 8000; }
-      drawComets(dt);
-    }
-
-    var resizeTimer = 0;
-    window.addEventListener("resize", function () {
-      clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(resize, 150);
-    });
-
-    loadSprites();
-    resize();
-    if (reduced) {
-      // 减少动效偏好：只画一帧静态星点，不启动循环
-      applyParallax();
-      placeMoon(40000);
-      drawStars(0, 0);
-      return;
-    }
-    window.addEventListener("mousemove", function (e) {
-      tpx = (e.clientX / window.innerWidth - 0.5) * 2;
-      tpy = (e.clientY / window.innerHeight - 0.5) * 2;
-    });
-    document.addEventListener("visibilitychange", function () {
-      if (document.hidden) { cancelAnimationFrame(raf); raf = 0; }
-      else if (!raf) { last = 0; raf = requestAnimationFrame(draw); }
-    });
-    raf = requestAnimationFrame(draw);
   }
-  if (new URLSearchParams(location.search).get("nobg") !== "1") initSpaceScene();
+
+  initSpaceScene();
   renderApp();          // 先渲染骨架
   loadTasks();          // 拉真实任务（失败则保留空列表）
   API.connect();        // 建立 WS，事件驱动刷新

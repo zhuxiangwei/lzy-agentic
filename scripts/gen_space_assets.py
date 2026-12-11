@@ -10,8 +10,7 @@
   jupiter.webp         木星盘（淡纬向带纹 + 大红斑弱化版，左侧受光）
   saturn.webp          土星盘（环系烘进贴图的小尺寸Sprite，左侧受光）
   mercury/venus/mars.webp  小行星盘（岩质/云层/锈色，左侧受光）
-  moon-p00..p31.webp   月球相位序列（32 帧，新→满→新，与画外太阳方向一致）
-  star-cool.png / star-warm.png  星点精灵（canvas 动态层用）
+  star-cool.png / star-warm.png  星点精灵（静态 <img> 星点 + CSS 闪烁）
 
 重跑即可再生（固定种子）。盘体几何与 web/styles.css 的 vmin 尺寸解耦：
 贴图只负责天体本身，屏幕尺寸/位置由 CSS 锚点控制。
@@ -184,31 +183,6 @@ def gen_jupiter():
     _save_rgba(rgba, "jupiter.webp", 90)
 
 
-# ── 月球相位序列（8 帧，新→满→新）──────────────────────────
-# 相位角 E = 月球方位与画外太阳方向（左）的夹角：E=0 新月（全暗），
-# E=π 满月（全亮）。明暗界在盘面上的投影为椭圆弧 x = -cos(E)·R·√(1-y²/R²)。
-def gen_moon_phases():
-    n, r = 96, 44
-    yy, xx = np.mgrid[0:n, 0:n].astype(F32)
-    dx, dy = (xx - n / 2) / r, (yy - n / 2) / r
-    d = np.hypot(dx, dy)
-    disc = d <= 1
-    alb = 0.55 + 0.45 * fbm(n, n, 3.2, 71.3)
-    cr = 1.0 - np.abs(2.0 * fbm(n, n, 3.4, 71.9, 2.2, 2.2) - 1.0)
-    alb *= 0.78 + 0.22 * cr
-    limb = np.sqrt(np.clip(1 - dx * dx - dy * dy, 0, 1))
-    for k in range(32):
-        E = k * np.pi / 16
-        term = -np.cos(E) * limb                     # 明暗界 x 位置（归一化）
-        lit = smooth(np.clip((term - dx) / 0.04 + 0.5, 0, 1)) * disc
-        col = (np.array([168, 174, 186], F32) / 255) * alb[:, :, None] * lit[:, :, None]
-        col += (np.array([7, 10, 18], F32) / 255) * (disc * (1 - lit))[:, :, None]
-        rgba = np.zeros((n, n, 4), F32)
-        rgba[:, :, :3] = np.clip(col, 0, 1)
-        rgba[:, :, 3] = np.clip((1 - d) * r / 1.2 + 0.5, 0, 1)
-        _save_rgba(rgba, f"moon-p{k:02d}.webp", 88)
-
-
 # ── 小行星盘：水星 / 金星 / 火星 ────────────────────────────
 def _rocky(name, n, r, seed, cols, clouds=0.0):
     dx, dy, d, nz = _disc(n, r)
@@ -307,7 +281,6 @@ def main():
     _rocky("venus.webp", 112, 44, 133, [(150, 120, 84), (196, 168, 124), (228, 208, 168)], clouds=0.45)
     _rocky("mars.webp", 104, 40, 137, [(96, 48, 34), (148, 78, 52), (196, 122, 84)])
     gen_saturn()
-    gen_moon_phases()
     gen_star_sprites()
     for p in sorted(OUT.iterdir()):
         print(f"  {p.name:22s} {p.stat().st_size / 1024:8.1f} KB")
