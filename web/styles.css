@@ -60,11 +60,12 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .p-mars { left: 66vw; top: 78vh; width: 2vmin; }
 .p-jupiter { left: 82vw; top: 62vh; width: 6vmin; }
 .p-saturn { left: 94vw; top: 50vh; width: 6.4vmin; }
-/* 星点闪烁：静态 <img> + 合成器 opacity 关键帧，逐帧零脚本 */
-.tw-star { position: absolute; animation: twinkle var(--tw, 3s) ease-in-out var(--td, 0s) infinite alternate; }
-@keyframes twinkle { from { opacity: var(--o0, 0.25); } to { opacity: var(--o1, 0.9); } }
+/* 星点闪：常态静态，JS 周期性挑 1~2 颗播单次闪光，常驻动画层降到最低 */
+.tw-star { position: absolute; opacity: var(--o0, 0.3); }
+.tw-star.tw-glint { animation: twinkle 1.8s ease-in-out 1; }
+@keyframes twinkle { 0%, 100% { opacity: var(--o0, 0.3); } 50% { opacity: var(--o1, 0.95); } }
 @media (prefers-reduced-motion: reduce) {
-  .brand-ring-a, .brand-ring-b, .tw-star { animation: none; }
+  .brand-ring-a, .brand-ring-b, .tw-star, .tw-star.tw-glint { animation: none; }
 }
 
 .app-shell {

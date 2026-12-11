@@ -676,9 +676,11 @@
     var layers = [].slice.call(document.querySelectorAll(".starfield .space-layer"));
     var twinkleLayer = document.getElementById("twinkle-layer");
 
-    // 星点闪烁：26 个静态星点，独立时长/延迟/不透明度区间，合成器驱动
+    // 星点闪：8 个静态星点；JS 周期性挑 1~2 颗播单次闪光，
+    // 任意时刻仅 1~2 个小 quad 参与合成器动画
+    var twStars = [];
     if (twinkleLayer) {
-      for (var i = 0; i < 26; i++) {
+      for (var i = 0; i < 8; i++) {
         var im = document.createElement("img");
         im.className = "tw-star";
         im.src = Math.random() < 0.12 ? "assets/star-warm.png" : "assets/star-cool.png";
@@ -687,12 +689,22 @@
         var sz = (6 + Math.random() * 14).toFixed(1);
         im.style.width = sz + "px";
         im.style.height = sz + "px";
-        im.style.setProperty("--tw", (2.4 + Math.random() * 2.6).toFixed(2) + "s");
-        im.style.setProperty("--td", (-Math.random() * 5).toFixed(2) + "s");
-        im.style.setProperty("--o0", (0.15 + Math.random() * 0.25).toFixed(2));
-        im.style.setProperty("--o1", (0.6 + Math.random() * 0.35).toFixed(2));
+        im.style.setProperty("--o0", (0.2 + Math.random() * 0.2).toFixed(2));
+        im.style.setProperty("--o1", (0.75 + Math.random() * 0.25).toFixed(2));
         twinkleLayer.appendChild(im);
+        twStars.push(im);
       }
+    }
+    if (!reduced && twStars.length) {
+      setInterval(function () {
+        if (document.hidden) return;
+        var n = Math.random() < 0.5 ? 1 : 2;
+        for (var j = 0; j < n; j++) {
+          var el = twStars[Math.floor(Math.random() * twStars.length)];
+          el.classList.add("tw-glint");
+          setTimeout(function (e) { return function () { e.classList.remove("tw-glint"); }; }(el), 1900);
+        }
+      }, 2600);
     }
 
     // 视差：仅鼠标移动且未收敛时泵 rAF
