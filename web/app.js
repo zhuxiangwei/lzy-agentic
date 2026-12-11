@@ -73,23 +73,29 @@
 
   var CATEGORIES = ["全部", "开发环境", "网络", "工具软件", "调试和日志", "自动测试", "浏览器", "办公套件", "图像处理", "三维建模", "游戏引擎", "音视频"];
 
-  var tools = [
-    { id: "qie-ai", name: "qie-ai 底座管理", cat: "网络", path: "/usr/local/bin/qie_ai", ver: "v2.4.1", state: "installed", cmd: "qie_ai status" },
-    { id: "opencode", name: "opencode", cat: "开发环境", path: "/home/zxw/.opencode/bin/opencode", ver: "v2.4.5", state: "installed", cmd: "opencode --version" },
-    { id: "ornith", name: "Ornith 启停脚本", cat: "开发环境", path: "C:\\local-desk\\start_ornith.ps1", ver: "8094", state: "installed", cmd: "powershell -File start_ornith.ps1 -?" },
-    { id: "small-llm", name: "标题小模型服务", cat: "网络", path: "127.0.0.1:8090", ver: "qwen3-1.7b", state: "installed", cmd: "curl /v1/models" },
-    { id: "webview2", name: "WebView2 Runtime", cat: "浏览器", path: "C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application", ver: "158.0.4370.61", state: "installed", cmd: "msedgewebview2 --version" },
-    { id: "vscode", name: "Visual Studio Code", cat: "工具软件", path: "/usr/share/code/code", ver: "1.96", state: "installed", cmd: "code --version" },
-    { id: "blender", name: "Blender", cat: "三维建模", path: "/opt/blender/blender", ver: "—", state: "missing", cmd: "blender --version" },
-    { id: "ffmpeg", name: "ffmpeg", cat: "音视频", path: "/usr/bin/ffmpeg", ver: "—", state: "failed", cmd: "ffmpeg -version" }
-  ];
+  var tools = [];
+  var logs = [];
 
-  var logs = [
-    { ts: "01:04:22", tool: "qie-ai", kind: "检测", status: "成功", detail: "conflicts 为空，units 正常" },
-    { ts: "00:58:10", tool: "opencode", kind: "检测", status: "成功", detail: "v2.4.5，serve 49374" },
-    { ts: "00:41:37", tool: "ffmpeg", kind: "检测", status: "失败", detail: "命令退出码 127" },
-    { ts: "12-10 23:12", tool: "blender", kind: "检测", status: "未检测到", detail: "路径不存在" }
-  ];
+  // 基础设施工具与操作日志从后端加载（§10）；ver/state 由检测接口回填
+  function loadInfra() {
+    API.fetch("/api/infra/tools").then(function (d) {
+      tools = (d.tools || []).map(function (x) {
+        return {
+          id: x.id, name: x.name, cat: x.category, path: x.path,
+          ver: x.version || "—", state: x.state || "missing", cmd: x.check_cmd || "—"
+        };
+      });
+      return API.fetch("/api/infra/actions");
+    }).then(function (d) {
+      logs = (d.actions || []).map(function (a) {
+        return {
+          ts: a.ts, tool: a.tool_id || "—", kind: a.action,
+          status: a.status, detail: a.message || ""
+        };
+      });
+      renderApp();
+    }).catch(function () { /* 离线时保留空列表 */ });
+  }
 
   var state = {
     route: "tasks",
@@ -492,22 +498,26 @@
   function openCleanup(id) {
     var t = tools.find(function (x) { return x.id === id; }) || tools[0];
     state.cleanSelected = [];
-    var rows = [
-      { path: t.path + "/cache", size: "1.8 GB" },
-      { path: t.path + "/tmp-render", size: "420 MB" },
-      { path: t.path + "/logs/old", size: "86 MB" }
-    ];
-    var h = modalHead("CONTROLLED ACTION / CLEANUP", "数据清理预览 · " + t.name);
-    h += '<div class="modal-body"><div class="inline-note danger-note"><span>!</span><span>先扫描只读清单，再逐项确认。禁止个人目录递归清理；执行时备份 → 回收站 → 每批最多 10 项，失败即停。</span></div>' +
-      '<div class="cleanup-list" style="margin-top:16px">';
-    rows.forEach(function (r, i) {
-      h += '<label class="cleanup-row"><input type="checkbox" data-action="cleanup-toggle" data-index="' + i + '">' +
-        '<span class="cl-path">' + esc(r.path) + '</span><span class="cl-size">' + esc(r.size) + "</span></label>";
-    });
-    h += '</div><div id="clean-error" class="field-error"></div></div>' +
-      '<div class="modal-foot"><button class="btn" data-action="modal-close">取消</button>' +
-      '<button class="btn btn-danger" data-action="cleanup-confirm" data-id="' + esc(t.id) + '">确认清理选中项</button></div>';
-    openModal(h, "modal-sm");
+    API.fetch("/api/infra/tools/" + encodeURIComponent(id) + "/cleanup/preview", { method: "POST" }).then(function (d) {
+      var rows = d.items || [];
+      var h = modalHead("CONTROLLED ACTION / CLEANUP", "数据清理预览 · " + t.name);
+      h += '<div class="modal-body"><div class="inline-note danger-note"><span>!</span><span>先扫描只读清单，再逐项确认。禁止个人目录递归清理；执行时备份 → 回收站 → 每批最多 10 项，失败即停。</span></div>' +
+        '<div class="cleanup-list" style="margin-top:16px">';
+      if (!rows.length) h += '<div class="empty-hint">无可清理项</div>';
+      rows.forEach(function (r, i) {
+        var sz = r.size > 1048576 ? (r.size / 1048576).toFixed(1) + " MB"
+          : r.size > 1024 ? (r.size / 1024).toFixed(1) + " KB" : r.size + " B";
+        h += '<label class="cleanup-row"><input type="checkbox" data-action="cleanup-toggle" data-index="' + i + '" data-path="' + esc(r.path) + '">' +
+          '<span class="cl-path">' + esc(r.path) + '</span><span class="cl-size">' + sz + "</span></label>";
+      });
+      (d.warnings || []).forEach(function (w) {
+        h += '<div class="field-error" style="margin-top:8px">' + esc(w) + "</div>";
+      });
+      h += '</div><div id="clean-error" class="field-error"></div></div>' +
+        '<div class="modal-foot"><button class="btn" data-action="modal-close">取消</button>' +
+        '<button class="btn btn-danger" data-action="cleanup-confirm" data-id="' + esc(t.id) + '">确认清理选中项</button></div>';
+      openModal(h, "modal-sm");
+    }).catch(function () { toast("清理预览失败", "warn"); });
   }
 
   function openCloseRequest() {
@@ -612,19 +622,57 @@
         renderWizard();
         break;
       case "cat-select": state.category = el.dataset.cat; renderApp(); break;
-      case "batch-check": toast("批量检测完成：6 项已安装 / 1 未检测到 / 1 检测失败"); break;
+      case "batch-check":
+        tools.forEach(function (x) {
+          API.fetch("/api/infra/tools/" + encodeURIComponent(x.id) + "/check", { method: "POST" }).then(function (d) {
+            x.state = d.state === "not_found" ? "missing" : d.state === "error" ? "failed" : "installed";
+            x.ver = d.version || x.ver;
+            renderApp();
+          }).catch(function () {});
+        });
+        toast("批量检测已发起");
+        break;
       case "add-tool": toast("登记表单属于后续实现，本原型展示入口位置", "warn"); break;
       case "check-tool":
-        var ct = tools.find(function (x) { return x.id === el.dataset.id; });
-        if (ct) { ct.state = "installed"; ct.ver = ct.ver === "—" ? "已检测到" : ct.ver; renderApp(); toast(ct.name + "：检测完成"); }
+        (function (id) {
+          API.fetch("/api/infra/tools/" + encodeURIComponent(id) + "/check", { method: "POST" }).then(function (d) {
+            var ct = tools.find(function (x) { return x.id === id; });
+            if (ct) {
+              ct.state = d.state === "not_found" ? "missing" : d.state === "error" ? "failed" : "installed";
+              ct.ver = d.version || ct.ver;
+              renderApp();
+            }
+            toast("检测完成");
+          }).catch(function () { toast("检测失败", "warn"); });
+        })(el.dataset.id);
         break;
       case "upgrade-tool": openUpgrade(el.dataset.id); break;
-      case "upgrade-confirm": closeModal(); toast("升级命令已提交受控执行，结果写入 infra_action", "warn"); break;
+      case "upgrade-confirm":
+        (function (id) {
+          closeModal();
+          API.fetch("/api/infra/tools/" + encodeURIComponent(id) + "/upgrade", { method: "POST" }).then(function (d) {
+            toast(d.ok ? "升级完成" : "升级失败：" + (d.message || ""), d.ok ? "" : "warn");
+            loadInfra();
+          }).catch(function () { toast("升级失败", "warn"); });
+        })(el.dataset.id);
+        break;
       case "cleanup-tool": openCleanup(el.dataset.id); break;
       case "cleanup-confirm":
         if (!state.cleanSelected.length) { var ce = $("#clean-error"); if (ce) ce.textContent = "请至少勾选一项"; return; }
-        closeModal();
-        toast("已按批次执行清理：先备份，再移入回收站，每批最多 10 项", "warn");
+        (function (id) {
+          var sel = state.cleanSelected.map(function (i) {
+            var cb = document.querySelector('[data-action="cleanup-toggle"][data-index="' + i + '"]');
+            return cb ? cb.dataset.path : null;
+          }).filter(Boolean);
+          closeModal();
+          API.fetch("/api/infra/tools/" + encodeURIComponent(id) + "/cleanup/execute", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ selected: sel })
+          }).then(function (d) {
+            toast("清理完成：删除 " + (d.deleted || []).length + " 项，失败 " + (d.failed || []).length);
+            loadInfra();
+          }).catch(function () { toast("清理失败", "warn"); });
+        })(el.dataset.id);
         break;
       case "close-request": openCloseRequest(); break;
       case "close-ui": closeModal(); toast("仅退出界面：后端与任务继续运行"); break;
@@ -741,5 +789,6 @@
   initSpaceScene();
   renderApp();          // 先渲染骨架
   loadTasks();          // 拉真实任务（失败则保留空列表）
+  loadInfra();          // 拉基础设施工具与操作日志
   API.connect();        // 建立 WS，事件驱动刷新
 })();
