@@ -10,7 +10,7 @@
   jupiter.webp         木星盘（淡纬向带纹 + 大红斑弱化版，左侧受光）
   saturn.webp          土星盘（环系烘进贴图的小尺寸Sprite，左侧受光）
   mercury/venus/mars.webp  小行星盘（岩质/云层/锈色，左侧受光）
-  moon-p0..p7.webp     月球相位序列（新→满→新，与画外太阳方向一致）
+  moon-p00..p31.webp   月球相位序列（32 帧，新→满→新，与画外太阳方向一致）
   star-cool.png / star-warm.png  星点精灵（canvas 动态层用）
 
 重跑即可再生（固定种子）。盘体几何与 web/styles.css 的 vmin 尺寸解耦：
@@ -102,10 +102,10 @@ def gen_bg_stars():
         rgb[y0:y1, x0:x1] += color[None, None, :] * (g * amp)[:, :, None]
 
     # 稀疏星点：纯黑底上的"几颗星"，不做满铺星场
-    for _ in range(800):
+    for _ in range(400):
         x, y = rng.random() * W, rng.random() * H
         mag = rng.random() ** 2.6
-        splat(x, y, 0.55 + mag * 1.4,
+        splat(x, y, 0.42 + mag * 1.0,
               palette[rng.choice(len(palette), p=probs)], 0.08 + mag * 0.7)
 
     # 中等亮星：bloom + 十字星芒（不出现"像太阳"的超亮源）
@@ -202,8 +202,8 @@ def gen_moon_phases():
     cr = 1.0 - np.abs(2.0 * fbm(n, n, 3.4, 71.9, 2.2, 2.2) - 1.0)
     alb *= 0.78 + 0.22 * cr
     limb = np.sqrt(np.clip(1 - dx * dx - dy * dy, 0, 1))
-    for k in range(8):
-        E = k * np.pi / 4
+    for k in range(32):
+        E = k * np.pi / 16
         term = -np.cos(E) * limb                     # 明暗界 x 位置（归一化）
         lit = smooth(np.clip((term - dx) / 0.04 + 0.5, 0, 1)) * disc
         col = (np.array([168, 174, 186], F32) / 255) * alb[:, :, None] * lit[:, :, None]
@@ -211,7 +211,7 @@ def gen_moon_phases():
         rgba = np.zeros((n, n, 4), F32)
         rgba[:, :, :3] = np.clip(col, 0, 1)
         rgba[:, :, 3] = np.clip((1 - d) * r / 1.2 + 0.5, 0, 1)
-        _save_rgba(rgba, f"moon-p{k}.webp", 88)
+        _save_rgba(rgba, f"moon-p{k:02d}.webp", 88)
 
 
 # ── 小行星盘：水星 / 金星 / 火星 ────────────────────────────

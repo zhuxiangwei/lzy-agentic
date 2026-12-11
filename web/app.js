@@ -744,8 +744,11 @@
       var depth = (Math.sin(a) + 1) / 2;
       moonEl.style.transform =
         "translate(" + cx.toFixed(1) + "px," + cy.toFixed(1) + "px) scale(" + (0.85 + 0.3 * depth).toFixed(3) + ")";
-      var k = Math.round(Math.abs((a % 6.283185) - Math.PI) / Math.PI * 4) % 8;
-      if (k !== moonSrc) { moonSrc = k; moonEl.src = "assets/moon-p" + k + ".webp"; }
+      var k = Math.round(Math.abs((a % 6.283185) - Math.PI) / Math.PI * 16) % 32;
+      if (k !== moonSrc) {
+        moonSrc = k;
+        moonEl.src = "assets/moon-p" + String(k).padStart(2, "0") + ".webp";
+      }
     }
 
     function drawStars(t, dt) {
