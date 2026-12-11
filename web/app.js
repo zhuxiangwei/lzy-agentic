@@ -668,7 +668,7 @@
   // （含月相切换、地球遮挡）用 transform 与贴图切换实现。
   var EARTH_X = 52, EARTH_Y = 60, EARTH_R = 2.75;  // % 视口 / vmin：地球锚点与盘半径
   var MOON_A = 4.2, MOON_B = 1.6, MOON_TILT = 0.2;  // vmin：月球轨道半轴与倾角
-  var MOON_SPEED = 0.000105;                         // 公转周期约 60s
+  var MOON_SPEED = 0.0000105;                         // 公转周期约 600s
 
   function initSpaceScene() {
     var canvas = document.getElementById("star-canvas");

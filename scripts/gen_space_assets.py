@@ -78,11 +78,9 @@ def _phase(n: int, dx: np.ndarray, dy: np.ndarray, nz: np.ndarray):
 # ── 纯星场底图 ──────────────────────────────────────────────
 def gen_bg_stars():
     H, W = 1080, 1920
-    yy, xx = np.mgrid[0:H, 0:W].astype(F32)
-    d = np.hypot(xx - W * 0.5, yy - H * 0.45) / (max(W, H) * 0.9)
-    lo = np.array([0, 1, 3], F32) / 255
-    hi = np.array([2, 4, 10], F32) / 255
-    rgb = lo + (hi - lo) * np.clip(1 - d, 0, 1)[:, :, None] ** 1.5
+    # 纯平深黑底：暗部径向渐变在 8bit + WebP 有损压缩下会产生可见圆形条带（ contouring），
+    # 深空黑底不需要渐变，平坦色压缩干净
+    rgb = np.full((H, W, 3), np.array([1, 2, 5], F32) / 255, F32)
 
     rng = np.random.default_rng(77)
     palette = np.array([
@@ -128,9 +126,6 @@ def gen_bg_stars():
         off = max(L - int(y), 0)
         rgb[y0:y1, coly] += col[None, :] * fall[off:off + (y1 - y0), None]
 
-    vig = 1.0 - 0.35 * np.clip((np.hypot(xx - W * 0.5, yy - H * 0.45)
-                               / (max(W, H) * 0.95) - 0.3) / 0.8, 0, 1) ** 1.4
-    rgb *= vig[:, :, None]
     Image.fromarray((np.clip(rgb, 0, 1) * 255).astype(np.uint8), "RGB").save(
         OUT / "bg-stars.webp", "WEBP", quality=84, method=6)
 
