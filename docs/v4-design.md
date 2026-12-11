@@ -393,4 +393,5 @@ SQLite 默认 `~/.local/share/lzy-agentic/workbench.db`（可用 `XDG_DATA_HOME`
 1. 保险柜的存储、加密与访问控制方案。
 2. SSH 隧道 + nginx 公网发布细节。
 3. Tauri 2 异形/透明窗口在三平台的实际表现，实施时验证。
-4. 项目名称待定，确定后同步更新 README 与仓库说明。
+
+> 项目名称：**天枢座舱**（代号与可执行文件名 `lzy-agentic`，全小写无空格）。
