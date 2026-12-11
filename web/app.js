@@ -258,7 +258,6 @@
       '<div class="head-actions">' +
       '<button class="btn btn-primary btn-sm" data-action="gen-taskbook"' + (t.status !== "draft" ? " disabled" : "") + '>生成任务书</button>' +
       '<button class="btn btn-primary btn-sm" data-action="confirm-taskbook"' + (t.status !== "taskbook_review" ? " disabled" : "") + '>确认任务书</button>' +
-      '<button class="btn btn-sm" data-action="run-task"' + (["plan_dual","plan_merge","plan_confirm","execution_A","review_B","revise_B","review_C","final_review_D"].indexOf(t.status) >= 0 ? "" : " disabled") + '>继续执行</button>' +
       '<button class="btn btn-danger btn-sm" data-action="abort-task"' + (t.status === "done" || t.status === "aborted" ? " disabled" : "") + '>终止任务</button>' +
       '<button class="btn btn-sm" data-action="delete-task"' + (["draft","aborted","done"].indexOf(t.status) < 0 ? " disabled" : "") + '>删除任务</button>' +
       '<button class="btn btn-primary btn-sm" data-action="archive"' + (t.status !== "done" ? " disabled" : "") + '>归档任务</button>' +
@@ -820,12 +819,6 @@
         break;
       case "abort-task":
         sendControl("abort", state.taskView, { note: "人工终止" }, "已请求终止：任务进入 aborted，不自动重试");
-        break;
-      case "run-task":
-        toast("已触发：从当前阶段继续流水线");
-        API.fetch("/api/tasks/" + encodeURIComponent(state.taskView) + "/run", { method: "POST" })
-          .then(function () { setTimeout(refreshDetail, 1200); })
-          .catch(function (err) { toast("启动失败：" + err.message, "error"); });
         break;
       case "delete-task": openDeleteConfirm(); break;
       case "delete-confirm":

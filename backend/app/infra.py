@@ -329,40 +329,49 @@ def cleanup_execute(tool_id: str, selected: list[str]) -> dict[str, Any]:
 
 
 # ── 文件选择器（§8）───────────────────────────────────────────
-def _is_whitelisted(path: "Path") -> bool:
-    """路径是否落在白名单内（§3.1）：resolve 后按前缀比较，挡住 `..` 与符号链接逃逸。"""
-    from .config import settings
+def _allowed_roots() -> list["Path"]:
+    """允许浏览的根目录（§3.1）：固定为 WSL 的 $HOME 与 Windows 的 %USERPROFILE%。
 
+    不做白名单配置——只允许访问用户自己的个人目录，其余一律拒绝。
+    """
+    roots: list[Path] = []
+    home = Path(os.path.expanduser("~")).resolve(strict=False)
+    roots.append(home)
+    # Windows 用户目录在 WSL 下映射为 /mnt/c/Users/<用户名>
+    user = os.environ.get("USER") or os.environ.get("LOGNAME") or home.name
+    win_home = Path(f"/mnt/c/Users/{user}")
+    if win_home.is_dir():
+        roots.append(win_home.resolve(strict=False))
+    return roots
+
+
+def _is_allowed(path: "Path", roots: list["Path"]) -> bool:
+    """resolve 后按前缀比较，天然挡住 `..` 与符号链接逃逸。"""
     try:
         real = path.resolve(strict=False)
     except (OSError, RuntimeError):
         return False
-    for prefix in settings.fs_whitelist:
-        try:
-            real.relative_to(Path(prefix).resolve(strict=False))
+    for root in roots:
+        if real == root or root in real.parents:
             return True
-        except (ValueError, OSError):
-            continue
     return False
 
 
 def browse(path: str | None = None) -> dict[str, Any]:
-    """列目录（文件选择器）：单层条目，供向导附件多选。
+    """列目录（文件选择器）：单层条目，供向导选工作目录与附件。
 
-    只允许浏览白名单内的目录（§3.1）；根路径默认取白名单首项。
+    只允许浏览 $HOME 与 %USERPROFILE% 及其子目录（§3.1）。
     """
-    from .config import settings
-
-    default_root = settings.fs_whitelist[0] if settings.fs_whitelist else "~"
-    root = Path(path or os.path.expanduser(default_root)).expanduser()
+    roots = _allowed_roots()
+    root = Path(path).expanduser() if path else roots[0]
     if not root.is_dir():
         raise ValueError(f"不是目录: {root}")
-    if not _is_whitelisted(root):
-        raise ValueError(f"路径不在允许范围内: {root}")
+    if not _is_allowed(root, roots):
+        raise ValueError(f"只允许访问个人目录（{', '.join(str(r) for r in roots)}）")
     entries = []
     for child in sorted(root.iterdir(), key=lambda p: (p.is_file(), p.name.lower())):
-        # 符号链接指向白名单外的不列出，避免绕过
-        if child.is_symlink() and not _is_whitelisted(child):
+        # 指向允许范围外的符号链接不列出
+        if child.is_symlink() and not _is_allowed(child, roots):
             continue
         try:
             st = child.stat()
@@ -374,4 +383,4 @@ def browse(path: str | None = None) -> dict[str, Any]:
             "path": str(child),
             "meta": f"{st.st_size // 1024} KB" if child.is_file() else "",
         })
-    return {"path": str(root), "entries": entries}
+    return {"path": str(root), "entries": entries, "roots": [str(r) for r in roots]}

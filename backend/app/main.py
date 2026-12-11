@@ -192,18 +192,12 @@ async def api_taskbook(task_id: str) -> dict[str, Any]:
     return {"started": True, "task_id": task_id}
 
 
-@app.post("/api/tasks/{task_id}/run")
-async def api_run_task(task_id: str) -> dict[str, Any]:
-    """按当前状态续跑流水线（§7）：方案阶段起方案+执行，执行阶段起执行→终审。"""
-    from . import pipeline
-
-    if not tasks.get_task(task_id):
+@app.get("/api/tasks/{task_id}/status")
+async def api_task_status(task_id: str) -> dict[str, Any]:
+    task = tasks.get_task(task_id)
+    if not task:
         raise HTTPException(status_code=404, detail="task not found")
-    try:
-        pipeline.worker.start_resume(task_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc))
-    return {"started": True, "task_id": task_id}
+    return {"id": task["id"], "status": task["status"], "updated_at": task["updated_at"]}
 
 
 from . import infra  # noqa: E402  基础设施与文件选择器路由

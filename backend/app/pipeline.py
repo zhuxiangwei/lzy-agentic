@@ -52,19 +52,6 @@ class PipelineWorker:
         """单独启动执行阶段（步骤 C→D），用于方案已就绪后的重跑。"""
         self._spawn(self._run, task_id)
 
-    def start_resume(self, task_id: str) -> None:
-        """按当前状态续跑（断点续跑）：方案阶段→方案+执行，执行阶段→执行。"""
-        task = tasks.get_task(task_id)
-        if not task:
-            raise ValueError("任务不存在")
-        status = task["status"]
-        if status in ("plan_dual", "plan_merge", "plan_confirm"):
-            self._spawn(self._run_after_confirm, task_id)
-        elif status in ("execution_A", "review_B", "revise_B", "review_C", "final_review_D"):
-            self._spawn(self._run, task_id)
-        else:
-            raise ValueError(f"当前状态 {status} 不支持续跑（需先生成/确认任务书）")
-
     def _run_taskbook(self, task_id: str) -> None:
         try:
             task = tasks.get_task(task_id)
