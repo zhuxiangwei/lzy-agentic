@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS step (
     output_path TEXT,
     verdict    TEXT,
     commit_sha TEXT,
+    session_id TEXT,
     started_at TEXT,
     ended_at   TEXT
 );
@@ -128,6 +129,10 @@ def init_db() -> None:
     for col in ("step", "model", "artifact", "verdict"):
         if col not in existing:
             conn.execute(f"ALTER TABLE event ADD COLUMN {col} TEXT")
+    # step 补 session_id（opencode 会话 id，仅备查、不作恢复依据）
+    step_cols = {row[1] for row in conn.execute("PRAGMA table_info(step)")}
+    if "session_id" not in step_cols:
+        conn.execute("ALTER TABLE step ADD COLUMN session_id TEXT")
     conn.commit()
 
 

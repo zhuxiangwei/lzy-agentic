@@ -230,10 +230,13 @@ def upgrade_tool(tool_id: str) -> dict[str, Any]:
 
 # ── 数据清理（§10）────────────────────────────────────────────
 def _personal_guard(path: Path) -> bool:
-    """路径落在个人目录内返回 True（禁止递归清理）。"""
-    home = Path(os.path.expanduser("~"))
+    """路径是家目录本身或落在其下个人目录内返回 True（禁止递归清理）。"""
+    home = Path(os.path.expanduser("~")).resolve()
+    resolved = path.resolve()
+    if resolved == home:
+        return True
     try:
-        rel = path.resolve().relative_to(home)
+        rel = resolved.relative_to(home)
     except ValueError:
         return False
     return bool(rel.parts) and rel.parts[0] in _PERSONAL
@@ -242,7 +245,9 @@ def _personal_guard(path: Path) -> bool:
 def _scan_rule(rule: dict[str, Any]) -> list[Path]:
     """按 cleanup_rule 扫描待清理项（只读）。"""
     base = Path(rule.get("path", "")).expanduser()
-    pattern = rule.get("pattern", "*")
+    pattern = rule.get("pattern", "")
+    if pattern in ("", "*", "**", "*.*"):
+        raise ValueError("清理规则必须指定具体 pattern，禁止宽泛通配符")
     recursive = bool(rule.get("recursive", False))
     if not base.exists():
         return []
@@ -294,6 +299,8 @@ def cleanup_execute(tool_id: str, selected: list[str]) -> dict[str, Any]:
     tool = get_tool(tool_id)
     if not tool:
         raise ValueError("工具不存在")
+    if len(selected) > CLEAN_BATCH:
+        raise ValueError(f"每批最多清理 {CLEAN_BATCH} 项（本次 {len(selected)} 项），请分批执行")
     # 只允许清理规则内、且非个人目录的路径
     allowed = set()
     for rule in (tool["cleanup_rules"] or []):
@@ -304,9 +311,7 @@ def cleanup_execute(tool_id: str, selected: list[str]) -> dict[str, Any]:
             allowed.add(str(p.resolve()))
     backup_dir = Path(os.path.expanduser("~/.local/share/lzy-backup")) / tool_id
     deleted, failed = [], []
-    for i, raw in enumerate(selected):
-        if i and i % CLEAN_BATCH == 0 and failed:
-            break  # 失败即停
+    for raw in selected:
         p = Path(raw).expanduser()
         key = str(p.resolve())
         if key not in allowed:
@@ -384,3 +389,33 @@ def browse(path: str | None = None) -> dict[str, Any]:
             "meta": f"{st.st_size // 1024} KB" if child.is_file() else "",
         })
     return {"path": str(root), "entries": entries, "roots": [str(r) for r in roots]}
+
+
+# ── 配置导入/导出（§10）────────────────────────────────────────
+def export_tools() -> list[dict[str, Any]]:
+    """导出全部工具登记为可版本化的 JSON 数据结构。"""
+    return list_tools()
+
+
+def import_tools(tools: list[dict[str, Any]], replace: bool = False) -> dict[str, Any]:
+    """导入工具登记：按 id 存在则更新、否则创建；replace=True 先清空现有。
+
+    导入只写登记数据，不执行任何 check/upgrade/cleanup 命令。
+    """
+    if not isinstance(tools, list):
+        raise ValueError("导入内容必须是工具数组")
+    created = updated = 0
+    if replace:
+        for t in list_tools():
+            delete_tool(t["id"])
+    for data in tools:
+        if not isinstance(data, dict):
+            continue
+        tid = data.get("id")
+        if tid and get_tool(str(tid)):
+            update_tool(str(tid), data)
+            updated += 1
+        else:
+            create_tool(data)
+            created += 1
+    return {"created": created, "updated": updated, "total": created + updated}

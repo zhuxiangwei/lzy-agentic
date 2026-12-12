@@ -44,7 +44,7 @@ def record_event(task_id: str | None, level: str, message: str, *,
 
 def record_step(task_id: str, name: str, *, model: str = "", status: str = "done",
                 output_path: str | None = None, verdict: str | None = None,
-                commit_sha: str | None = None,
+                commit_sha: str | None = None, session_id: str | None = None,
                 step_id: str | None = None) -> dict[str, Any]:
     """登记流水线步骤（§11）。同 task+name 多轮（如 revise#N）用 step_id 区分。
 
@@ -58,19 +58,20 @@ def record_step(task_id: str, name: str, *, model: str = "", status: str = "done
         ).fetchone()
         if row:
             conn.execute(
-                "UPDATE step SET status=?, output_path=?, verdict=?, commit_sha=?, ended_at=? "
-                "WHERE id=?",
-                (status, output_path, verdict, commit_sha, ts, sid))
+                "UPDATE step SET status=?, output_path=?, verdict=?, commit_sha=?, "
+                "session_id=?, ended_at=? WHERE id=?",
+                (status, output_path, verdict, commit_sha, session_id, ts, sid))
         else:
             conn.execute(
                 "INSERT INTO step(id,task_id,name,model,status,input_paths,output_path,"
-                "verdict,commit_sha,started_at,ended_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                "verdict,commit_sha,session_id,started_at,ended_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                 (sid, task_id, name, model, status, None, output_path, verdict,
-                 commit_sha, ts, ts),
+                 commit_sha, session_id, ts, ts),
             )
     return {"id": sid, "task_id": task_id, "name": name, "model": model,
             "status": status, "output_path": output_path, "verdict": verdict,
-            "commit_sha": commit_sha}
+            "commit_sha": commit_sha, "session_id": session_id}
 
 
 def record_artifact(task_id: str, path: str, kind: str = "MD",

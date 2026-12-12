@@ -412,6 +412,7 @@ class PipelineWorker:
         session = self.client.create_session(directory=str(worktree), model=model)
         sid = session["id"]
         self._session = sid
+        self._last_session = sid  # 备查：由 _commit_step 记入 step.session_id
         chunks: list[str] = []
         done = threading.Event()
         stop_ev = threading.Event()
@@ -482,7 +483,7 @@ class PipelineWorker:
         sha = gitops.commit(worktree, step=step, model=model, verdict=verdict,
                             revise_round=revise_round, note=note)
         rec = tasks.record_step(task["id"], step, model=model, verdict=verdict or None,
-                                commit_sha=sha,
+                                commit_sha=sha, session_id=getattr(self, "_last_session", None),
                                 output_path=(artifacts[0] if artifacts else None))
         for rel in artifacts or []:
             tasks.record_artifact(task["id"], rel, kind="MD", step=rec["id"])
@@ -539,6 +540,7 @@ class PipelineWorker:
             self._commit_step(task, step="revise_B", model=name,
                               verdict="PASS", note="revise#1", revise_round=1,
                               artifacts=[str(storage / "20-execution.md")])
+            gitops.add_tag(worktree, task_id, "execution-revised#1")
             tasks.record_event(task_id, "info", "B 修正完成",
                                step="revise_B", model=name,
                                artifact="20-execution.md", verdict="PASS")

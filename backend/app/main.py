@@ -279,6 +279,22 @@ async def infra_actions(tool_id: str | None = None) -> dict[str, Any]:
     return {"actions": infra.list_actions(tool_id)}
 
 
+@app.get("/api/infra/export")
+async def infra_export() -> dict[str, Any]:
+    """导出工具登记（可存为 JSON 版本化）。"""
+    return {"tools": infra.export_tools()}
+
+
+@app.post("/api/infra/import")
+async def infra_import(body: dict[str, Any]) -> dict[str, Any]:
+    """导入工具登记；body: {tools: [...], replace?: bool}。不执行任何命令。"""
+    try:
+        return infra.import_tools(body.get("tools") or [],
+                                  replace=bool(body.get("replace")))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
 @app.get("/api/fs/browse")
 async def fs_browse(path: str | None = None) -> dict[str, Any]:
     """文件选择器：列目录（§8）。"""

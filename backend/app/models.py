@@ -35,23 +35,42 @@ def _qie_ai() -> str:
     return shutil.which("qie_ai") or os.path.expanduser("~/.local/bin/qie_ai")
 
 
-def ensure_base(base: str) -> None:
-    """qie-ai 确保推理底座（如 'strata hy4'）；已是目标则跳过，否则切换（整机重启）。"""
-    qie = _qie_ai()
-    unit = base.replace(" ", "-")
+def _base_status() -> dict[str, Any]:
+    """读 qie-ai status；不可达返回空字典。"""
     try:
-        r = subprocess.run([qie, "status"], capture_output=True,
+        r = subprocess.run([_qie_ai(), "status"], capture_output=True,
                            text=True, timeout=30)
-        units = json.loads(r.stdout).get("units", {})
+        return json.loads(r.stdout)
     except (ValueError, subprocess.SubprocessError, OSError):
-        units = {}
-    current = next((n for n, u in units.items()
-                    if isinstance(u, dict) and u.get("active") == "active"), None)
-    if current == unit:
+        return {}
+
+
+def _target_ready(data: dict[str, Any], unit: str) -> bool:
+    """目标底座 active 且推理端口就绪（§5：必须等就绪才继续）。"""
+    units = data.get("units") or {}
+    active = isinstance(units.get(unit), dict) and units[unit].get("active") == "active"
+    ports = data.get("ports") or {}
+    return active and bool(ports.get("8080"))
+
+
+def ensure_base(base: str) -> None:
+    """qie-ai 确保推理底座（如 'strata hy4'）；已是目标则跳过，否则切换并等就绪。
+
+    切换 = 整机重启 27–55s；切换期间不发起其他调用，必须等目标底座
+    active 且端口就绪才返回，否则抛异常（由流水线置 aborted）。
+    """
+    unit = base.replace(" ", "-")
+    if _target_ready(_base_status(), unit):
         return
-    subprocess.run([qie, *base.split()], capture_output=True,
+    subprocess.run([_qie_ai(), *base.split()], capture_output=True,
                    text=True, timeout=60)
-    time.sleep(30)  # 等推理机整机重启
+    deadline = time.monotonic() + 180
+    while time.monotonic() < deadline:
+        time.sleep(2)
+        data = _base_status()
+        if _target_ready(data, unit):
+            return
+    raise RuntimeError(f"底座 {base} 切换后 180 秒内未就绪")
 
 
 def switch_model(role: str) -> dict[str, str]:
