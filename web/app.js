@@ -478,13 +478,14 @@
 
   function renderArchive() {
     return '<div class="page-head"><div><span class="eyebrow">ARCHIVE / PLANNED</span>' +
-      '<h1 class="page-title">档案库</h1><p class="page-sub">组织 / 团队 / 公司文件夹内容的分类管理与关联</p></div></div>' +
+      '<h1 class="page-title">档案库</h1><p class="page-sub">导入目录后以树状展示，节点仅标注是否已修改</p></div></div>' +
       '<div class="panel vault-wrap"><div class="vault-copy" style="padding:26px">' +
-      '<span class="eyebrow">ROADMAP</span><h2>档案库（规划中）</h2>' +
-      '<p>将已有资料仓库按目录分类管理、建立关联，供任务与规则引用。目录源自 ' +
-      '<code>C:\\Users\\zxw\\Documents\\lezhongyou</code>。</p>' +
-      '<ul><li>按分类浏览与检索档案</li><li>与任务、规则建立关联</li><li>只读浏览，不改变源仓库内容</li></ul>' +
-      '<button class="btn" disabled>浏览档案（规划中）</button></div></div>';
+      '<span class="eyebrow">ROADMAP</span><h2>还没有导入任何目录</h2>' +
+      '<p>档案库初始为空。导入目录后，将以树状结构展示其内容；有未提交改动的节点只打「已修改」标记，' +
+      '其余不作任何修饰。档案库只读——不拉取、不提交、不推送、不查看 diff。</p>' +
+      '<ul><li>用户手动导入目录，可导入多个</li><li>节点仅标注修改状态，不改色不加图标</li>' +
+      '<li>需要时手动刷新状态，不做常驻监听</li></ul>' +
+      '<button class="btn" disabled>导入目录（规划中）</button></div></div>';
   }
 
   function renderVault() {
