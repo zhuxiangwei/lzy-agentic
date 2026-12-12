@@ -271,16 +271,17 @@
     var stageIdx = STATUS_STAGE[t.status] || 0;
     h += '<div class="panel pipeline"><div style="width:100%"><div class="panel-head" style="border:0;padding:0 0 14px"><h3>流水线阶段</h3>' +
       '<span class="panel-note">' + esc(STAGES[Math.min(stageIdx, STAGES.length - 1)]) + " · " + esc(t.status) + "</span></div>";
+    h += '<div class="stage-track">';
     STAGES.forEach(function (name, i) {
       var done = i < stageIdx || (t.status === "done" && i === stageIdx);
       var cls = done ? "is-done" : (i === stageIdx && t.status !== "done" && t.status !== "aborted" ? "is-active" : "");
       h += '<div class="stage ' + cls + '"><div class="stage-dot">' + (done ? "✓" : i + 1) + '</div><div class="stage-name">' + esc(name) + "</div></div>";
     });
-    h += "</div></div>";
+    h += "</div></div></div>";
 
     h += '<div class="detail-grid"><div class="panel"><div class="panel-head"><h3>实时时间线</h3>' +
       '<button class="btn btn-sm" data-action="ask-question">模型提问 · 列表框</button></div><ul class="timeline">';
-    t.events.slice().reverse().forEach(function (e) {
+    (t.events || []).slice().reverse().forEach(function (e) {
       h += '<li class="level-' + (e.level || "info") + '"><div class="tl-top"><span class="tl-time">' + esc((e.ts || "").slice(11, 19) || e.ts) +
         '</span><span class="tl-model">' + esc(e.model || "") + "</span></div><div class=\"tl-msg\">" + esc(e.message) + "</div></li>";
     });
@@ -288,7 +289,7 @@
 
     h += '<div><div class="panel"><div class="panel-head"><h3>MD 产物</h3><span class="panel-note">git 留痕</span></div>' +
       '<ul class="artifact-list">';
-    t.artifacts.forEach(function (a) {
+    (t.artifacts || []).forEach(function (a) {
       var aname = (a.path || "").split("/").pop();
       h += '<li><span class="artifact-icon">MD</span><span class="artifact-name">' + esc(aname) +
         '</span><span class="artifact-kind">' + esc(a.kind || "MD") + '</span><button class="btn btn-sm" data-action="view-artifact" data-name="' + esc(aname) + '">预览</button></li>';
@@ -849,11 +850,11 @@
       case "open-task":
         state.taskView = el.dataset.id;
         state.taskDetail = null;
-        renderApp();
+        renderApp();  // 此时 t 来自列表数据（无 events/steps），renderTaskDetail 已做缺省防护
         API.fetch("/api/tasks/" + encodeURIComponent(el.dataset.id)).then(function (d) {
           state.taskDetail = d;
           renderApp();
-        }).catch(function () {});
+        }).catch(function () { toast("加载任务详情失败", "warn"); });
         break;
       case "back-tasks": state.taskView = null; state.taskDetail = null; renderApp(); break;
       case "gen-taskbook":
