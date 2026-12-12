@@ -280,7 +280,7 @@
     h += "</div></div></div>";
 
     h += '<div class="detail-grid"><div class="panel"><div class="panel-head"><h3>实时时间线</h3>' +
-      '<button class="btn btn-sm" data-action="ask-question">模型提问 · 列表框</button></div><ul class="timeline">';
+      '</div><ul class="timeline">';
     (t.events || []).slice().reverse().forEach(function (e) {
       h += '<li class="level-' + (e.level || "info") + '"><div class="tl-top"><span class="tl-time">' + esc((e.ts || "").slice(11, 19) || e.ts) +
         '</span><span class="tl-model">' + esc(e.model || "") + "</span></div><div class=\"tl-msg\">" + esc(e.message) + "</div></li>";
@@ -543,36 +543,23 @@
   }
 
   function openQuestion(ev) {
-    // 有 ev 为真实 question.asked 事件（§7.2）；无参为演示预览
-    if (ev) {
-      var infos = (ev.questions && ev.questions.length) ? ev.questions : [{ header: "模型提问", question: "模型请求补充信息", options: [] }];
-      state.qQueue = infos.map(function (info) {
-        var opts = (info.options || []).map(function (o) {
-          return { label: o.label || o, desc: o.description || "" };
-        });
-        return {
-          header: info.header || "模型提问",
-          question: info.question || "模型请求补充信息",
-          options: opts.length ? opts : [{ label: "同意", desc: "" }, { label: "拒绝", desc: "" }]
-        };
+    // 只接受真实 question.asked 事件（§7.2）：由 WS 收到事件时自动弹出，
+    // 不提供手动演示入口，避免使用户误以为有真实提问待答。
+    if (!ev) return;
+    var infos = (ev.questions && ev.questions.length) ? ev.questions : [{ header: "模型提问", question: "模型请求补充信息", options: [] }];
+    state.qQueue = infos.map(function (info) {
+      var opts = (info.options || []).map(function (o) {
+        return { label: o.label || o, desc: o.description || "" };
       });
-      state.qRequest = ev.request_id;
-      state.qSession = ev.session_id;
-      state.qTask = ev.task_id || state.taskView;
-    } else {
-      state.qQueue = [{
-        header: "Inkling 2 Mini · 执行复核",
-        question: "执行产物中的测试脚本是否纳入交付文档？",
-        options: [
-          { label: "纳入交付", desc: "测试脚本随 90-report.md 一起交付到 docs/tasks" },
-          { label: "仅留在 git 历史", desc: "交付文档只写结论，脚本靠 commit / tag 追溯" },
-          { label: "不产出测试脚本", desc: "从任务书中移除该要求并重审执行产物" }
-        ]
-      }];
-      state.qRequest = null;
-      state.qSession = null;
-      state.qTask = state.taskView;
-    }
+      return {
+        header: info.header || "模型提问",
+        question: info.question || "模型请求补充信息",
+        options: opts.length ? opts : [{ label: "同意", desc: "" }, { label: "拒绝", desc: "" }]
+      };
+    });
+    state.qRequest = ev.request_id;
+    state.qSession = ev.session_id;
+    state.qTask = ev.task_id || state.taskView;
     state.qIndex = 0;
     state.qAnswers = [];
     renderQuestion();
