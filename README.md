@@ -24,6 +24,7 @@ WSL 任务工作台：把需求整理成任务书，组织多个本地模型做�
 - [浏览器壳选型](docs/browser-shell-research.md)
 - [基础设施模块](docs/infrastructure-module.md)
 - [Shell 构建与对接契约](docs/gui-shell.md)
+- [自动化规则引擎设计](docs/automation-rules-design.md) — 条件触发 → 生成不启动的任务，人工批准执行（待开发）
 
 ## 仓库
 
