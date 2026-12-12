@@ -73,10 +73,18 @@ CREATE TABLE IF NOT EXISTS infra_tool (
     check_cmd     TEXT,
     upgrade_cmd   TEXT,
     cleanup_rules TEXT,
+    blacklisted   INTEGER NOT NULL DEFAULT 0,
     enabled       INTEGER NOT NULL DEFAULT 1,
     notes         TEXT,
     created_at    TEXT NOT NULL,
     updated_at    TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS infra_blacklist (
+    id         TEXT PRIMARY KEY,
+    name       TEXT,
+    path       TEXT,
+    reason     TEXT,
+    created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS infra_action (
     id      INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -163,6 +171,10 @@ def init_db() -> None:
     task_cols = {row[1] for row in conn.execute("PRAGMA table_info(task)")}
     if "module" not in task_cols:
         conn.execute("ALTER TABLE task ADD COLUMN module TEXT")
+    # infra_tool 补 blacklisted（人工拉黑只禁用执行）
+    infra_cols = {row[1] for row in conn.execute("PRAGMA table_info(infra_tool)")}
+    if "blacklisted" not in infra_cols:
+        conn.execute("ALTER TABLE infra_tool ADD COLUMN blacklisted INTEGER NOT NULL DEFAULT 0")
     conn.commit()
 
 

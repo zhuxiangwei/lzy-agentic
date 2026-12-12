@@ -213,26 +213,10 @@ async def infra_list(category: str | None = None) -> dict[str, Any]:
     return {"tools": infra.list_tools(category)}
 
 
-@app.get("/api/infra/tools/{tool_id}")
-async def infra_get(tool_id: str) -> dict[str, Any]:
-    tool = infra.get_tool(tool_id)
-    if not tool:
-        raise HTTPException(status_code=404, detail="tool not found")
-    return tool
-
-
-@app.post("/api/infra/tools")
-async def infra_create(body: dict[str, Any]) -> dict[str, Any]:
+@app.put("/api/infra/tools/{tool_id}/category")
+async def infra_set_category(tool_id: str, body: dict[str, Any]) -> dict[str, Any]:
     try:
-        return infra.create_tool(body)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-
-
-@app.put("/api/infra/tools/{tool_id}")
-async def infra_update(tool_id: str, body: dict[str, Any]) -> dict[str, Any]:
-    try:
-        tool = infra.update_tool(tool_id, body)
+        tool = infra.set_category(tool_id, str(body.get("category", "")))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     if not tool:
@@ -240,41 +224,24 @@ async def infra_update(tool_id: str, body: dict[str, Any]) -> dict[str, Any]:
     return tool
 
 
-@app.delete("/api/infra/tools/{tool_id}")
-async def infra_delete(tool_id: str) -> dict[str, Any]:
-    return {"deleted": infra.delete_tool(tool_id)}
+@app.get("/api/infra/blacklist")
+async def infra_blacklist_list() -> dict[str, Any]:
+    return {"blacklist": infra.list_blacklist()}
 
 
-@app.post("/api/infra/tools/{tool_id}/check")
-async def infra_check(tool_id: str) -> dict[str, Any]:
+@app.post("/api/infra/blacklist")
+async def infra_blacklist_add(body: dict[str, Any]) -> dict[str, Any]:
     try:
-        return infra.check_tool(tool_id)
+        return infra.add_blacklist(
+            name=body.get("name"), path=body.get("path"),
+            reason=str(body.get("reason") or ""))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
 
-@app.post("/api/infra/tools/{tool_id}/upgrade")
-async def infra_upgrade(tool_id: str) -> dict[str, Any]:
-    try:
-        return infra.upgrade_tool(tool_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-
-
-@app.post("/api/infra/tools/{tool_id}/cleanup/preview")
-async def infra_cleanup_preview(tool_id: str) -> dict[str, Any]:
-    try:
-        return infra.cleanup_preview(tool_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-
-
-@app.post("/api/infra/tools/{tool_id}/cleanup/execute")
-async def infra_cleanup_execute(tool_id: str, body: dict[str, Any]) -> dict[str, Any]:
-    try:
-        return infra.cleanup_execute(tool_id, body.get("selected") or [])
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+@app.delete("/api/infra/blacklist/{bid}")
+async def infra_blacklist_remove(bid: str) -> dict[str, Any]:
+    return {"deleted": infra.remove_blacklist(bid)}
 
 
 @app.get("/api/infra/actions")
@@ -284,13 +251,12 @@ async def infra_actions(tool_id: str | None = None) -> dict[str, Any]:
 
 @app.get("/api/infra/export")
 async def infra_export() -> dict[str, Any]:
-    """导出工具登记（可存为 JSON 版本化）。"""
     return {"tools": infra.export_tools()}
 
 
-@app.post("/api/infra/import")
+@app.post("/api/infra/tools/import")
 async def infra_import(body: dict[str, Any]) -> dict[str, Any]:
-    """导入工具登记；body: {tools: [...], replace?: bool}。不执行任何命令。"""
+    """AI 任务批量登记工具；不执行任何命令。"""
     try:
         return infra.import_tools(body.get("tools") or [],
                                   replace=bool(body.get("replace")))

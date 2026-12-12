@@ -207,6 +207,7 @@
   var CATEGORIES = ["全部", "开发环境", "网络", "工具软件", "调试和日志", "自动测试", "浏览器", "办公套件", "图像处理", "三维建模", "游戏引擎", "音视频"];
 
   var tools = [];
+  var blacklist = [];
   var logs = [];
 
   // 基础设施工具与操作日志从后端加载（§10）；ver/state 由检测接口回填
@@ -217,9 +218,13 @@
           id: x.id, name: x.name, cat: x.category, path: x.path,
           ver: x.version || "—", state: x.state || "missing", cmd: x.check_cmd || "—",
           ver_cmd: x.version_cmd || "", check_cmd: x.check_cmd || "",
-          notes: x.notes || "", path_kind: x.path_kind || "file"
+          notes: x.notes || "", path_kind: x.path_kind || "file",
+          blacklisted: !!x.blacklisted
         };
       });
+      return API.fetch("/api/infra/blacklist");
+    }).then(function (d) {
+      blacklist = d.blacklist || [];
       return API.fetch("/api/infra/actions");
     }).then(function (d) {
       logs = (d.actions || []).map(function (a) {
@@ -244,8 +249,7 @@
     wizard: { step: 1, type: null, module: null, dirs: [], settings: "", text: "", attachments: [] },
     qSelected: -1,
     qCustom: "",
-    urlDraft: "",
-    cleanSelected: []
+    urlDraft: ""
   };
 
   // 直接用后端状态值（draft/taskbook_review/.../done/aborted）决定样式与中文
@@ -430,7 +434,7 @@
     });
     var h = '<div class="page-head"><div><span class="eyebrow">TOOLBOX</span>' +
       '<h1 class="page-title">工具箱</h1>' +
-      '<p class="page-sub">登记路径与参数 · 受控检测与维护 · 所有动作可审计</p></div>' +
+      '<p class="page-sub">AI 自动分类登记 · 人工查看与拉黑 · 拖拽调整分类</p></div>' +
       '<div class="head-actions"><input class="input" id="infra-search" style="width:200px" placeholder="搜索工具或路径" value="' + esc(state.search) + '">' +
       '<select class="input" id="infra-state" style="width:120px">' +
       [["all","全部状态"],["installed","已安装"],["missing","未检测到"],["failed","检测失败"]].map(function (o) {
@@ -441,13 +445,12 @@
         return '<option value="' + k + '"' + (state.sort === k ? " selected" : "") + '>' + SORTS[k] + "</option>";
       }).join("") + "</select>" +
       '<button class="btn" data-action="infra-export">导出</button>' +
-      '<button class="btn" data-action="infra-import">导入</button>' +
-      '<button class="btn" data-action="batch-check">批量检测</button>' +
-      '<button class="btn btn-primary" data-action="add-tool">＋ 登记工具</button></div></div>';
+      '<button class="btn btn-primary" data-action="tool-scan">＋ 发起扫描任务</button></div></div>';
 
     h += '<div class="category-row">';
     CATEGORIES.forEach(function (c) {
-      h += '<button class="cat-chip' + (state.category === c ? " is-active" : "") + '" data-action="cat-select" data-cat="' + esc(c) + '">' + esc(c) + "</button>";
+      h += '<button class="cat-chip' + (state.category === c ? " is-active" : "") + '" data-action="cat-select" data-cat="' + esc(c) +
+        '" data-drop-cat="' + esc(c) + '">' + esc(c) + "</button>";
     });
     h += "</div>";
 
@@ -456,13 +459,14 @@
     list.forEach(function (t) {
       var st = t.state === "installed" ? ["state-installed", "已安装"]
         : t.state === "missing" ? ["state-missing", "未检测到"] : ["state-failed", "检测失败"];
-      h += '<div class="panel tool-card"><div class="tool-top"><div><div class="tool-name">' + esc(t.name) +
-        '</div><div class="tool-cat">' + esc(t.cat) + " · " + esc(t.id) + '</div></div><span class="badge ' + st[0] + '">' + st[1] + "</span></div>" +
-        '<div class="tool-path">' + esc(t.path) + '</div><div class="tool-ver">版本 ' + esc(t.ver) + " · 检测命令 " + esc(t.cmd) + "</div>" +
-        '<div class="tool-actions"><button class="btn btn-sm" data-action="edit-tool" data-id="' + esc(t.id) + '">编辑</button>' +
-        '<button class="btn btn-sm" data-action="check-tool" data-id="' + esc(t.id) + '">检测</button>' +
-        '<button class="btn btn-sm" data-action="upgrade-tool" data-id="' + esc(t.id) + '">升级</button>' +
-        '<button class="btn btn-sm" data-action="cleanup-tool" data-id="' + esc(t.id) + '">数据清理</button></div></div>';
+      h += '<div class="panel tool-card" draggable="true" data-tool-id="' + esc(t.id) + '"><div class="tool-top"><div><div class="tool-name">' + esc(t.name) +
+        '</div><div class="tool-cat">' + esc(t.cat) + " · " + esc(t.id) + '</div></div><span class="badge ' + (t.blacklisted ? "state-failed" : st[0]) + '">' +
+        (t.blacklisted ? "已拉黑" : st[1]) + "</span></div>" +
+        '<div class="tool-path">' + esc(t.path) + '</div><div class="tool-ver">拖动卡片到分类标签可调整分类</div>' +
+        '<div class="tool-actions"><button class="btn btn-sm" data-action="' + (t.blacklisted ? "blacklist-remove" : "blacklist-add") +
+        '" data-id="' + esc((blacklist.find(function (b) { return b.name === t.name || b.path === t.path; }) || {}).id || "") +
+        '" data-name="' + esc(t.name) + '" data-path="' + esc(t.path) + '">' +
+        (t.blacklisted ? "解除拉黑" : "拉黑") + "</button></div></div>";
     });
     h += "</div>";
 
@@ -894,43 +898,6 @@
     openModal(h, "modal-sm");
   }
 
-  function openUpgrade(id) {
-    var t = tools.find(function (x) { return x.id === id; }) || tools[0];
-    var h = modalHead("CONTROLLED ACTION / UPGRADE", "升级维护 · " + t.name);
-    h += '<div class="modal-body"><div class="inline-note danger-note"><span>!</span><span>只执行登记项里预定义的命令，不提供任意命令输入框。</span></div>' +
-      '<div class="field" style="margin-top:16px"><span class="field-label">将执行的命令</span>' +
-      '<div class="input" style="font-family:var(--mono)">' + esc(t.cmd) + "</div></div>" +
-      '<div class="field"><span class="field-label">影响范围</span><div class="inline-note"><span>i</span><span>' + esc(t.path) + "</span></div></div></div>" +
-      '<div class="modal-foot"><button class="btn" data-action="modal-close">取消</button>' +
-      '<button class="btn btn-primary" data-action="upgrade-confirm" data-id="' + esc(t.id) + '">二次确认并执行</button></div>';
-    openModal(h, "modal-sm");
-  }
-
-  function openCleanup(id) {
-    var t = tools.find(function (x) { return x.id === id; }) || tools[0];
-    state.cleanSelected = [];
-    API.fetch("/api/infra/tools/" + encodeURIComponent(id) + "/cleanup/preview", { method: "POST" }).then(function (d) {
-      var rows = d.items || [];
-      var h = modalHead("CONTROLLED ACTION / CLEANUP", "数据清理预览 · " + t.name);
-      h += '<div class="modal-body"><div class="inline-note danger-note"><span>!</span><span>先扫描只读清单，再逐项确认。禁止个人目录递归清理；执行时备份 → 回收站 → 每批最多 10 项，失败即停。</span></div>' +
-        '<div class="cleanup-list" style="margin-top:16px">';
-      if (!rows.length) h += '<div class="empty-hint">无可清理项</div>';
-      rows.forEach(function (r, i) {
-        var sz = r.size > 1048576 ? (r.size / 1048576).toFixed(1) + " MB"
-          : r.size > 1024 ? (r.size / 1024).toFixed(1) + " KB" : r.size + " B";
-        h += '<label class="cleanup-row"><input type="checkbox" data-action="cleanup-toggle" data-index="' + i + '" data-path="' + esc(r.path) + '">' +
-          '<span class="cl-path">' + esc(r.path) + '</span><span class="cl-size">' + sz + "</span></label>";
-      });
-      (d.warnings || []).forEach(function (w) {
-        h += '<div class="field-error" style="margin-top:8px">' + esc(w) + "</div>";
-      });
-      h += '</div><div id="clean-error" class="field-error"></div></div>' +
-        '<div class="modal-foot"><button class="btn" data-action="modal-close">取消</button>' +
-        '<button class="btn btn-danger" data-action="cleanup-confirm" data-id="' + esc(t.id) + '">确认清理选中项</button></div>';
-      openModal(h, "modal-sm");
-    }).catch(function () { toast("清理预览失败", "warn"); });
-  }
-
   function openCloseRequest() {
     var h = modalHead("TAURI SHELL / CLOSE REQUESTED", "退出前端界面");
     h += '<div class="modal-body"><div class="inline-note"><span>i</span><span>Shell 捕获 CloseRequested 后取消默认关闭，由页面做二次确认。任务状态在后端落库，界面断开不等于任务终止。</span></div></div>' +
@@ -1033,28 +1000,6 @@
       "</span></div></div>" +
       '<div class="modal-foot"><button class="btn" data-action="modal-close">取消</button>' +
       '<button class="btn btn-danger" data-action="delete-confirm">确认删除</button></div>';
-    openModal(h, "modal-sm");
-  }
-
-  // 登记/编辑工具（§10）：真实表单 → POST 或 PUT /api/infra/tools[/id]
-  function openAddTool(tool) {
-    var t = tool || null;
-    var h = modalHead(t ? "INFRA / EDIT" : "INFRA / REGISTER", t ? "编辑工具登记" : "登记开发工具");
-    h += '<div class="modal-body">' +
-      '<div class="field"><label for="tool-cat">分类</label><select class="input" id="tool-cat">' +
-      CATEGORIES.filter(function (c) { return c !== "全部"; }).map(function (c) {
-        return '<option value="' + esc(c) + '"' + (t && t.cat === c ? " selected" : "") + '>' + esc(c) + "</option>";
-      }).join("") + "</select></div>" +
-      '<div class="field"><label for="tool-name">名称</label><input class="input" id="tool-name" placeholder="如 Node.js" value="' + esc(t ? t.name : "") + '"></div>' +
-      '<div class="field"><label for="tool-path">路径</label><div style="display:flex;gap:8px">' +
-      '<input class="input" id="tool-path" placeholder="/usr/bin/node" style="flex:1" value="' + esc(t ? t.path : "") + '">' +
-      '<button class="btn btn-sm" data-action="tool-pick-path">浏览</button></div></div>' +
-      '<div class="field"><label for="tool-ver">版本检测命令（可选）</label><input class="input" id="tool-ver" placeholder="node -v" value="' + esc(t ? (t.ver_cmd || "") : "") + '"></div>' +
-      '<div class="field"><label for="tool-check">安装检测命令（可选）</label><input class="input" id="tool-check" placeholder="command -v node" value="' + esc(t ? (t.check_cmd || "") : "") + '"></div>' +
-      '<div class="field"><label for="tool-notes">备注（可选）</label><input class="input" id="tool-notes" value="' + esc(t ? (t.notes || "") : "") + '"></div>' +
-      '<div id="tool-error" class="field-error"></div></div>' +
-      '<div class="modal-foot"><button class="btn" data-action="modal-close">取消</button>' +
-      '<button class="btn btn-primary" data-action="tool-confirm">登记</button></div>';
     openModal(h, "modal-sm");
   }
 
@@ -1216,12 +1161,6 @@
         break;
       case "fs-goto": browse(el.dataset.path); break;
       case "fs-up": if (fs.parent) browse(fs.parent); break;
-      case "tool-pick-path":
-        openFsPicker("tool", false, function (path) {
-          var el2 = document.getElementById("tool-path");
-          if (el2) { el2.value = path; el2.focus(); }
-        });
-        break;
       case "picker-goto": browsePicker(el.dataset.path); break;
       case "picker-up": if (picker && picker.parent) browsePicker(picker.parent); break;
       case "picker-select": pickerToggle(el.dataset.path); break;
@@ -1312,23 +1251,18 @@
         renderWizard();
         break;
       case "cat-select": state.category = el.dataset.cat; renderApp(); break;
-      case "batch-check":
-        tools.forEach(function (x) {
-          API.fetch("/api/infra/tools/" + encodeURIComponent(x.id) + "/check", { method: "POST" }).then(function (d) {
-            x.state = d.state === "not_found" ? "missing" : d.state === "error" ? "failed" : "installed";
-            x.ver = d.version || x.ver;
-            renderApp();
-          }).catch(function () {});
-        });
-        toast("批量检测已发起");
-        break;
-      case "add-tool": state.editingToolId = null; openAddTool(); break;
-      case "edit-tool":
-        (function (id) {
-          var t = tools.find(function (x) { return x.id === id; });
-          if (!t) return;
-          state.editingToolId = id; openAddTool(t);
-        })(el.dataset.id);
+      case "tool-scan":
+        API.fetch("/api/tasks", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: "工具箱扫描登记", type: "evolve", module: "toolbox", cwd: "",
+            ref_dirs: [], settings_note: "", attachments: [],
+            request_text: "扫描本机开发工具，按固定 11 类自动登记到工具箱；只写登记数据，不执行任何工具命令。",
+            network: state.network === "wan" ? "wan-llm" : "lan-llm"
+          })
+        }).then(function (d) {
+          loadTasks(); toast("已创建扫描任务（" + (d.id || "") + "），请到控制台核对并手动执行");
+        }).catch(function (err) { toast("创建任务失败：" + err.message, "warn"); });
         break;
       case "infra-export":
         API.fetch("/api/infra/export").then(function (d) {
@@ -1338,100 +1272,17 @@
           URL.revokeObjectURL(a.href); toast("已导出工具登记");
         }).catch(function (err) { toast("导出失败：" + err.message, "warn"); });
         break;
-      case "infra-import":
-        (function () {
-          var h = modalHead("INFRA / IMPORT", "导入工具登记");
-          h += '<div class="modal-body"><div class="inline-note"><span>i</span><span>按 id 存在则更新、否则新建；导入只写登记，不执行命令。</span></div>' +
-            '<textarea id="infra-import-json" spellcheck="false" style="width:100%;min-height:40vh;margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:9px;background:rgba(4,8,20,0.6);color:var(--muted);font-family:var(--mono);font-size:11px" placeholder=\'粘贴导出的 JSON 数组\'></textarea>' +
-            '<div id="infra-import-error" class="field-error"></div></div>' +
-            '<div class="modal-foot"><button class="btn" data-action="modal-close">取消</button>' +
-            '<button class="btn btn-primary" data-action="infra-import-apply">导入</button></div>';
-          openModal(h);
-        })();
+      case "blacklist-add":
+        API.fetch("/api/infra/blacklist", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: el.dataset.name || "", path: el.dataset.path || "", reason: "人工拉黑" })
+        }).then(function () { loadInfra(); toast("已拉黑，该工具仅禁用执行"); })
+          .catch(function (err) { toast("拉黑失败：" + err.message, "warn"); });
         break;
-      case "infra-import-apply":
-        (function () {
-          var ta = document.getElementById("infra-import-json");
-          var parsed;
-          try { parsed = JSON.parse(ta ? ta.value : "[]"); }
-          catch (e) { var pe = $("#infra-import-error"); if (pe) pe.textContent = "JSON 解析失败"; return; }
-          API.fetch("/api/infra/import", {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ tools: parsed })
-          }).then(function (d) {
-            closeModal(); loadInfra(); toast("导入完成：新建 " + d.created + "，更新 " + d.updated);
-          }).catch(function (err) {
-            var ie = $("#infra-import-error"); if (ie) ie.textContent = "导入失败：" + err.message;
-          });
-        })();
-        break;
-      case "tool-confirm": {
-        var name = ($("#tool-name") || {}).value || "";
-        var path = ($("#tool-path") || {}).value || "";
-        if (!name.trim() || !path.trim()) {
-          var te = $("#tool-error"); if (te) te.textContent = "名称与路径必填"; break;
-        }
-        var body = {
-          category: ($("#tool-cat") || {}).value || "",
-          name: name.trim(),
-          path: path.trim(),
-          path_kind: /\s/.test(path.trim()) ? "cmd" : (path.trim().indexOf("http") === 0 ? "url" : "file"),
-          version_cmd: (($("#tool-ver") || {}).value || "").trim() || null,
-          check_cmd: (($("#tool-check") || {}).value || "").trim() || null,
-          notes: (($("#tool-notes") || {}).value || "").trim() || null
-        };
-        var editId = state.editingToolId;
-        API.fetch(editId ? "/api/infra/tools/" + encodeURIComponent(editId) : "/api/infra/tools", {
-          method: editId ? "PUT" : "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body)
-        }).then(function () {
-          closeModal(); state.editingToolId = null; loadInfra();
-          toast(editId ? "工具已更新：" + body.name : "工具已登记：" + body.name);
-        }).catch(function (err) {
-          var te = $("#tool-error"); if (te) te.textContent = "保存失败：" + err.message;
-        });
-        break;
-      }
-      case "check-tool":
-        (function (id) {
-          API.fetch("/api/infra/tools/" + encodeURIComponent(id) + "/check", { method: "POST" }).then(function (d) {
-            var ct = tools.find(function (x) { return x.id === id; });
-            if (ct) {
-              ct.state = d.state === "not_found" ? "missing" : d.state === "error" ? "failed" : "installed";
-              ct.ver = d.version || ct.ver;
-              renderApp();
-            }
-            toast("检测完成");
-          }).catch(function () { toast("检测失败", "warn"); });
-        })(el.dataset.id);
-        break;
-      case "upgrade-tool": openUpgrade(el.dataset.id); break;
-      case "upgrade-confirm":
-        (function (id) {
-          closeModal();
-          API.fetch("/api/infra/tools/" + encodeURIComponent(id) + "/upgrade", { method: "POST" }).then(function (d) {
-            toast(d.ok ? "升级完成" : "升级失败：" + (d.message || ""), d.ok ? "" : "warn");
-            loadInfra();
-          }).catch(function () { toast("升级失败", "warn"); });
-        })(el.dataset.id);
-        break;
-      case "cleanup-tool": openCleanup(el.dataset.id); break;
-      case "cleanup-confirm":
-        if (!state.cleanSelected.length) { var ce = $("#clean-error"); if (ce) ce.textContent = "请至少勾选一项"; return; }
-        (function (id) {
-          var sel = state.cleanSelected.map(function (i) {
-            var cb = document.querySelector('[data-action="cleanup-toggle"][data-index="' + i + '"]');
-            return cb ? cb.dataset.path : null;
-          }).filter(Boolean);
-          closeModal();
-          API.fetch("/api/infra/tools/" + encodeURIComponent(id) + "/cleanup/execute", {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ selected: sel })
-          }).then(function (d) {
-            toast("清理完成：删除 " + (d.deleted || []).length + " 项，失败 " + (d.failed || []).length);
-            loadInfra();
-          }).catch(function () { toast("清理失败", "warn"); });
-        })(el.dataset.id);
+      case "blacklist-remove":
+        API.fetch("/api/infra/blacklist/" + encodeURIComponent(el.dataset.id), { method: "DELETE" })
+          .then(function () { loadInfra(); toast("已解除黑名单"); })
+          .catch(function (err) { toast("解除失败：" + err.message, "warn"); });
         break;
       case "close-request": openCloseRequest(); break;
       case "close-ui": closeModal(); toast("仅退出界面：后端与任务继续运行"); break;
@@ -1444,17 +1295,6 @@
         break;
       case "vault-soon": toast("保险柜功能待后续细化"); break;
       default: break;
-    }
-  });
-
-  document.addEventListener("change", function (e) {
-    if (e.target.dataset.action === "cleanup-toggle") {
-      var idx = Number(e.target.dataset.index);
-      if (e.target.checked) {
-        if (state.cleanSelected.indexOf(idx) < 0) state.cleanSelected.push(idx);
-      } else {
-        state.cleanSelected = state.cleanSelected.filter(function (i) { return i !== idx; });
-      }
     }
   });
 
@@ -1556,13 +1396,11 @@
   // 运行状态轮询（§9.2）：更新顶部芯片，10s 一次
   function loadStatus() {
     API.fetch("/api/status").then(function (s) {
-      var inf = document.getElementById("chip-inference");
+      var oc = document.getElementById("chip-opencode");
       var qie = document.getElementById("chip-qie");
-      if (inf) {
-        var txt = s.inference_idle === true ? "推理机 空闲"
-          : (s.inference_idle === false ? "推理机 忙" : "推理机 未知");
-        inf.dataset.state = s.inference_idle === true ? "ok" : (s.inference_idle === false ? "busy" : "unknown");
-        inf.querySelector("span").textContent = txt;
+      if (oc) {
+        oc.dataset.state = s.opencode_ready ? "ok" : "down";
+        oc.querySelector("span").textContent = s.opencode_ready ? "opencode 就绪" : "opencode 不可达";
       }
       if (qie) {
         qie.dataset.state = s.qie_ready ? "ok" : "down";
@@ -1570,6 +1408,26 @@
       }
     }).catch(function () {});
   }
+
+  document.addEventListener("dragstart", function (e) {
+    var card = e.target.closest && e.target.closest("[data-tool-id]");
+    if (card && e.dataTransfer) e.dataTransfer.setData("text/plain", card.dataset.toolId);
+  });
+  document.addEventListener("dragover", function (e) {
+    if (e.target.closest && e.target.closest("[data-drop-cat]")) e.preventDefault();
+  });
+  document.addEventListener("drop", function (e) {
+    var chip = e.target.closest && e.target.closest("[data-drop-cat]");
+    if (!chip || !e.dataTransfer) return;
+    e.preventDefault();
+    var id = e.dataTransfer.getData("text/plain");
+    if (!id) return;
+    API.fetch("/api/infra/tools/" + encodeURIComponent(id) + "/category", {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ category: chip.dataset.dropCat })
+    }).then(function () { loadInfra(); toast("分类已调整"); })
+      .catch(function (err) { toast("分类调整失败：" + err.message, "warn"); });
+  });
 
   initSpaceScene();
   renderApp();          // 先渲染骨架
