@@ -252,7 +252,7 @@ class PipelineWorker:
                            step="taskbook_confirm", model="human")
         # 异步启动方案阶段（B1→B2→B3→C→D）
         self._spawn(self._run_after_confirm, task_id)
-        return {"status": "plan_dual", "started": True}
+        return {"status": "pipeline_started", "started": True}
 
     # ── 任务书确认后：按 pipeline 分派两条原子流水线 ──
     def _run_after_confirm(self, task_id: str) -> None:

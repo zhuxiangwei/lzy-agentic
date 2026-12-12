@@ -6,7 +6,7 @@
 动作：
 - abort            终止任务（中断会话 → aborted）
 - archive          发起归档（仅 done）
-- confirm_taskbook 确认任务书（→ plan_dual，启动方案流水线）
+- confirm_taskbook 确认任务书（按所选 pipeline 启动流水线）
 - answer_question  回答模型提问：opencode 提问走 SDK reply，
                    任务书提问（request_id 前缀 tbq-）走重新生成
 """
@@ -33,7 +33,7 @@ async def _confirm_taskbook(task_id: str, payload: dict[str, Any]) -> dict[str, 
 
     edited = payload.get("edited") if isinstance(payload, dict) else None
     result = pipeline.worker.confirm_taskbook(task_id, edited)
-    return {"status": result.get("status", "plan_dual"), "found": True,
+    return {"status": result.get("status", "pipeline_started"), "found": True,
             "started": result.get("started", False)}
 
 
