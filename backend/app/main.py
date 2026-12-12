@@ -333,7 +333,7 @@ async def ws_endpoint(ws: WebSocket) -> None:
     try:
         await ws.send_text(json.dumps({"type": "hello", "ts": ""}, ensure_ascii=False))
         while True:
-            msg = await ws.receive_text()  # 保持连接；控制命令后续接入
+            msg = await ws.receive_text()  # 控制命令入口（abort/confirm/answer/archive）
             try:
                 data = json.loads(msg)
             except ValueError:

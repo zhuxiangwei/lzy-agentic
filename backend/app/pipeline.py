@@ -299,7 +299,10 @@ class PipelineWorker:
         model = models.switch_model("C")
         merged = self._run_model(worktree, model, self._prompt_merge(task),
                                  storage / "12-plan-merged.md")
-        verdict = parse_verdict(merged)
+        # 判定从独立短文件读：长方案正文里追加 YAML 模型常漏写（§6）
+        verdict_path = storage / "12-verdict.yaml"
+        verdict_text = verdict_path.read_text(encoding="utf-8") if verdict_path.is_file() else merged
+        verdict = parse_verdict(verdict_text)
         self._commit_step(task, step="plan_merge", model=models.model_name("C"),
                           verdict=verdict.verdict, note="融合方案",
                           artifacts=[str(storage / "12-plan-merged.md")])
@@ -744,9 +747,9 @@ class PipelineWorker:
             f"你是融合模型 C。阅读两份方案：\n"
             f"  {storage}/10-plan-hy4flash.md\n  {storage}/11-plan-qwen4.md\n"
             f"审核并融合为唯一一份方案，用 write 工具写入：{storage}/12-plan-merged.md\n\n"
-            f"若两份方案存在**严重分歧**（关键技术路线不可调和），不要强行融合，"
-            f"在报告末尾给出 divergence: major 判定。\n"
-            f"报告末尾必须包含结构化判定 YAML：\n"
+            f"若两份方案存在**严重分歧**（关键技术路线不可调和），不要强行融合。\n\n"
+            f"方案写完后，用 write 工具**另写一个判定文件**：{storage}/12-verdict.yaml\n"
+            f"内容仅以下 YAML（不要放进方案正文）：\n"
             f"verdict: PASS|MINOR|MAJOR|REJECT\n"
             f"divergence: none|minor|major\nblocking: true|false\n"
             f"reasons: |\n  说明\nrequired_changes: |\n  改进\n"
