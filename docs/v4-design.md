@@ -52,7 +52,7 @@ Windows 侧
 - **控制台**：任务列表（标题、类型、状态、创建时间、更新时间）、五步向导、任务详情（时间线、MD 产物、审核报告、人工介入）。**这是执行引擎本体，不走产物化**。
 - **工具箱**：11 个分类，登记路径与参数、安装检测、升级维护、数据清理、操作日志，详见第 10 节。
 - **自动化**：条件触发规则 → 生成不启动的任务，人工批准执行；详见 [自动化规则引擎设计](automation-rules-design.md)。
-- **档案库**：导入仓库 → 星座网宏观视图 + 目录树微观视图，节点仅标注是否已修改；只读，不做任何 git 写操作；详见 [自动化规则引擎设计](automation-rules-design.md) §5。
+- **档案库**：骨架（导入目录 / 构建入口 / 产物容器 / 版本列表）+ AI 任务产出的内容；代码不做任何视图渲染与关联推断；只读，不做任何 git 写操作；详见 [自动化规则引擎设计](automation-rules-design.md) §5。
 - **保险柜**：存放用户名密码、密钥文件等敏感信息，**当前仅预留入口，暂不做方案**；存储、加密、访问控制等细节后续细化（见 §14）。**不接入 AI 流水线**。
 
 ### 2.1 全局设定：引擎
@@ -328,10 +328,13 @@ required_changes: |
 | GET/POST | `/api/archive/sources` | 档案源列表 / 导入目录（读 remote、统计规模） |
 | DELETE | `/api/archive/sources/{sid}` | 移除档案源（仅解除关联，不删磁盘文件） |
 | GET | `/api/archive/sources/{sid}/tree` | 扫描目录树（含 git status 修改标记，`depth` 控制层数） |
-| GET | `/api/archive/graph` | 星座网数据（节点=仓库、边=关联；默认不含 weak 边） |
+| GET | `/api/archive/context` | 给 AI 任务的分析素材（档案源事实清单，无任何推断） |
 | POST | `/api/archive/refresh` | 刷新各仓库修改状态（清缓存重扫） |
-| POST | `/api/archive/links/refresh` | 重新提取关联边 |
-| POST | `/api/archive/links/{id}/reject` | 否决某条关联（持久化，不再出现） |
+| GET | `/api/artifacts/{module}` | 模块产物版本列表（不含 HTML 正文） |
+| POST | `/api/artifacts/{module}` | 提交产物草稿（html + data + prompt） |
+| GET | `/api/artifacts/{module}/published` | 返回可加载的 HTML（注入 `window.__LZY_DATA__` + CSP） |
+| POST | `/api/artifacts/{module}/{id}/publish` | 发布产物（旧 published 转 archived） |
+| DELETE | `/api/artifacts/{module}/{id}` | 删除产物草稿（已发布版本不可删） |
 | POST | `/api/shutdown` | 停止后端（壳子"退出并停止后端"调用） |
 | WS | `/ws` | 事件推送 + 控制命令（abort/archive/confirm_taskbook/answer_question） |
 
@@ -399,8 +402,8 @@ SQLite 默认 `backend/data/workbench.db`（可用 `LZY_DATA_DIR` 覆盖目录�
 | `event` | id, task_id, level, message, ts, step, model, artifact, verdict |
 | `infra_tool` | id, category, name, path_kind, path, args, env, version_cmd, check_cmd, upgrade_cmd, cleanup_rules, enabled, notes, created_at, updated_at |
 | `infra_action` | id, tool_id, action, status, message, detail, ts |
-| `archive_source` | id, name, path, is_git, remote_url, remote_host, remote_owner, remote_name, file_count, dir_count, last_commit_at, created_at, updated_at |
-| `archive_link` | id, from_source_id, to_source_id, kind（same_owner/same_host/same_parent_dir）, evidence, strength（strong/medium/weak）, rejected, created_at；`UNIQUE(from_source_id,to_source_id,kind)` |
+| `archive_source` | id, name, path, is_git, remote_url, file_count, dir_count, last_commit_at, created_at, updated_at（只记事实，不做关联推断） |
+| `module_artifact` | id, module, version, status（draft/published/archived）, html, data, prompt, generated_by, created_at, published_at |
 
 `report` 表在设计中预留（独立报告实体），当前实现未启用——终止报告与审核结论已分别落在 `90-report.md` 产物和 `step.verdict` 中。
 

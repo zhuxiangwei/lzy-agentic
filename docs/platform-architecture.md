@@ -116,6 +116,27 @@ AI 直接写 HTML，风格统一靠任务书约束，而非限制表达：
 
 > 刻意不造组件 DSL：浏览器本身就是容器，DSL 只会限制表达力并增加一层需要维护的抽象。
 
+### 5.5 实现口径
+
+**存储**：`module_artifact` 表（id, module, version, status, html, data, prompt, generated_by, created_at, published_at）。同模块版本号自增；同一时刻最多一个 `published`。
+
+**端点**：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/artifacts/{module}` | 版本列表（不含 HTML 正文） |
+| POST | `/api/artifacts/{module}` | 提交 draft（html + data + prompt） |
+| GET | `/api/artifacts/{module}/published` | 返回可直接加载的 HTML（注入数据 + CSP） |
+| POST | `/api/artifacts/{module}/{id}/publish` | 发布（旧 published 转 archived） |
+| DELETE | `/api/artifacts/{module}/{id}` | 删除草稿（已发布版本不可删） |
+
+**加载方式**：前端 `<iframe sandbox="allow-scripts">` 指向 published 端点。
+
+- 后端在 `</head>` 前注入 `window.__LZY_DATA__ = {module, version, data}`
+- 响应头下发 CSP：`default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:`
+- **iframe 不带 `allow-same-origin`**：产物无法读取父页面、无法使用 cookie/localStorage
+- 产物**不得调用后端接口**（数据已注入），写操作必须由后端转任务 + 人工确认
+
 ---
 
 ## 6. 四个预设入口

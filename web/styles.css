@@ -357,36 +357,17 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .explorer-main { padding: 12px; min-width: 0; }
 .breadcrumb { display: flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 10px; color: var(--dim); margin-bottom: 10px; flex-wrap: wrap; }
 .breadcrumb b { color: var(--cyan); font-weight: 400; }
-/* 档案库：宏观星座网 + 微观目录树 */
-.arch-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(260px, 0.7fr); gap: 16px; align-items: start; }
-.arch-graph-wrap { padding-bottom: 8px; }
-.arch-graph { height: 460px; position: relative; background: transparent; border-radius: 8px; overflow: hidden; }
-.arch-graph .force-graph-container { position: absolute !important; inset: 0 !important; width: auto !important; height: auto !important; }
-.arch-graph .force-graph-container canvas { display: block; }
-.arch-legend { display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 8px 16px 12px; font-size: 10px; color: var(--dim); }
-.arch-legend span { display: inline-flex; align-items: center; gap: 6px; }
-.lg-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--cyan); opacity: 0.85; }
-.lg-dot.lg-mod { background: var(--amber); animation: breathe 2s infinite; }
-.lg-line { width: 18px; height: 1px; background: var(--cyan); }
-.lg-line.lg-med { background: var(--line); }
+/* 档案库：骨架 + 产物容器（内容由 AI 产物提供，不在此定义视图样式） */
+.arch-stage { padding: 0; overflow: hidden; }
+.arch-frame { display: block; width: 100%; height: 620px; border: 0; background: transparent; }
 .arch-list { list-style: none; margin: 0; padding: 6px 10px 12px; max-height: 430px; overflow: auto; }
-.arch-item { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 8px 10px; border-radius: 7px; cursor: pointer; border: 1px solid transparent; }
+.arch-item { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 8px 10px; border-radius: 7px; cursor: default; border: 1px solid transparent; }
 .arch-item:hover { background: rgba(126, 186, 230,0.05); border-color: var(--line); }
-.arch-item.is-active { background: rgba(111, 216, 234,0.07); border-color: rgba(111, 216, 234,0.28); }
 .arch-name { font-family: var(--mono); font-size: 11px; color: var(--text, var(--muted)); display: flex; align-items: center; gap: 6px; }
-.arch-meta { grid-column: 1 / 2; font-size: 10px; color: var(--dim); }
+.arch-meta { grid-column: 1 / 2; font-size: 10px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .arch-del { grid-row: 1 / 3; grid-column: 2; align-self: center; border: 0; background: transparent; color: var(--dim); font-size: 14px; cursor: pointer; padding: 0 4px; }
 .arch-del:hover { color: #e07a5f; }
 .mod-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 6px rgba(255,207,122,0.6); animation: breathe 2.2s infinite; }
-.arch-tree-panel { margin-top: 16px; }
-.arch-tree { max-height: 460px; overflow: auto; padding: 6px 8px 14px; font-family: var(--mono); font-size: 11px; }
-.tree-row { display: flex; align-items: center; gap: 7px; padding: 3px 0; border-radius: 4px; }
-.tree-row:hover { background: rgba(126, 186, 230,0.06); }
-.tree-icon { color: var(--violet); width: 12px; }
-.tree-name { color: var(--muted); }
-.tree-row.is-mod .tree-name { color: var(--amber); }
-.tree-mod { margin-left: auto; font-size: 9px; color: var(--amber); border: 1px solid rgba(255,207,122,0.35); border-radius: 3px; padding: 0 4px; }
-.tree-empty { color: var(--dim); font-size: 10px; padding: 6px; }
 
 /* 只读文件选择器（任务附件 / 工具登记路径） */
 .picker-nav { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }

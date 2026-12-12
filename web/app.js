@@ -476,21 +476,23 @@
       '<button class="btn" disabled>新增规则（规划中）</button></div></div>';
   }
 
-  // ── 档案库（§5）：宏观星座网 + 微观目录树 ────────────────────
-  var arch = { sources: [], links: [], loading: false, activeSource: null,
-               tree: null, treeLoading: false, graph: null, err: "" };
-
-  function cssVar(name, fallback) {
-    var v = getComputedStyle(document.documentElement).getPropertyValue(name);
-    return (v && v.trim()) || fallback || "";
-  }
+  // ── 档案库（§5）：骨架 + 产物容器 ────────────────────────────
+  // 代码只提供：导入入口、构建入口、产物容器、版本选择。
+  // 星图/树等一切内容来自产物（AI 任务产出的 HTML），不在此硬编码。
+  var arch = { sources: [], versions: [], loading: false, err: "" };
 
   function loadArchive() {
     arch.loading = true;
-    renderApp();
-    return API.fetch("/api/archive/graph").then(function (d) {
-      arch.sources = d.nodes || [];
-      arch.links = d.links || [];
+    try { renderApp(); } catch (e) { console.error("renderApp failed in loadArchive:", e && e.message); }
+    return Promise.all([
+      API.fetch("/api/archive/sources"),
+      API.fetch("/api/artifacts/archive").catch(function (e) {
+        console.error("artifacts list failed:", e && e.message);
+        return { versions: [] };
+      })
+    ]).then(function (res) {
+      arch.sources = (res[0] && res[0].sources) || [];
+      arch.versions = (res[1] && res[1].versions) || [];
       arch.loading = false;
       arch.err = "";
       renderApp();
@@ -501,208 +503,100 @@
     });
   }
 
+  function publishedArtifact() {
+    for (var i = 0; i < arch.versions.length; i++) {
+      if (arch.versions[i].status === "published") return arch.versions[i];
+    }
+    return null;
+  }
+
   function renderArchive() {
-    var h = '<div class="page-head"><div><span class="eyebrow">ARCHIVE / CONSTELLATION</span>' +
-      '<h1 class="page-title">档案库</h1><p class="page-sub">导入仓库后成星图：星点大小示规模，橙色脉冲示有未提交改动</p></div>' +
-      '<div class="head-actions"><button class="btn btn-sm" data-action="arch-refresh">刷新状态</button>' +
-      '<button class="btn btn-primary btn-sm" data-action="arch-import">导入目录</button></div></div>';
+    var pub = publishedArtifact();
+    var h = '<div class="page-head"><div><span class="eyebrow">ARCHIVE / MODULE</span>' +
+      '<h1 class="page-title">档案库</h1><p class="page-sub">' +
+      (pub ? "内容由产物提供 · 版本 v" + pub.version : "导入仓库后，用任务生成你的档案地图") +
+      '</p></div><div class="head-actions">' +
+      '<button class="btn btn-sm" data-action="arch-refresh">刷新状态</button>' +
+      '<button class="btn btn-sm" data-action="arch-import">导入目录</button>' +
+      '<button class="btn btn-primary btn-sm" data-action="arch-build"' +
+      (arch.sources.length ? "" : " disabled") + '>构建档案地图</button></div></div>';
 
     if (arch.err) {
       h += '<div class="panel"><div class="inline-note"><span>!</span><span>' + esc(arch.err) + "</span></div></div>";
       return h;
     }
     if (arch.loading) {
-      h += '<div class="panel"><div class="fs-row"><span class="fs-meta"><span class="spin"></span> 正在读取仓库与关联…</span></div></div>';
+      h += '<div class="panel"><div class="fs-row"><span class="fs-meta"><span class="spin"></span> 正在读取…</span></div></div>';
       return h;
     }
     if (!arch.sources.length) {
       h += '<div class="panel vault-wrap"><div class="vault-copy" style="padding:26px">' +
         '<span class="eyebrow">EMPTY</span><h2>还没有导入任何仓库</h2>' +
-        '<p>导入本机的仓库目录后，它们会成为星图上的星。彼此有共同 Git 服务或同一账号时自动连成星座。' +
-        '档案库纯只读——不拉取、不提交、不推送、不查看 diff。</p>' +
-        '<ul><li>可导入多个仓库，形成宏观地图</li><li>星点仅用橙色脉冲表示有未提交改动</li>' +
-        '<li>点星进入该仓库的目录树</li></ul>' +
+        '<p>导入本机的仓库目录后，点「构建档案地图」，由 AI 任务读取这些仓库并产出你要的视图。' +
+        '档案库只读——不拉取、不提交、不推送、不查看 diff。</p>' +
+        '<ul><li>导入多个仓库作为分析素材</li><li>构建由任务完成，内容可反复重新生成</li>' +
+        '<li>产物先存草稿，确认后发布才生效</li></ul>' +
         '<button class="btn btn-primary" data-action="arch-import">导入目录</button></div></div>';
       return h;
     }
 
-    h += '<div class="arch-grid"><div class="panel arch-graph-wrap">' +
-      '<div class="panel-head"><h3>仓库星座</h3><span class="panel-note">' + arch.sources.length +
-      " 个仓库 · " + arch.links.length + ' 条关联</span></div>' +
-      '<div id="archive-graph" class="arch-graph"></div>' +
-      '<div class="arch-legend"><span><i class="lg-dot"></i>仓库（大小=规模）</span>' +
-      '<span><i class="lg-dot lg-mod"></i>有未提交改动</span>' +
-      '<span><i class="lg-line"></i>强关联</span><span><i class="lg-line lg-med"></i>同一服务</span></div></div>';
-
-    h += '<div class="panel arch-side"><div class="panel-head"><h3>仓库列表</h3>' +
-      '<span class="panel-note">点击进目录树</span></div><ul class="arch-list">';
-    arch.sources.forEach(function (s) {
-      h += '<li class="arch-item' + (arch.activeSource === s.id ? " is-active" : "") +
-        '" data-action="arch-open" data-id="' + esc(s.id) + '">' +
-        '<span class="arch-name">' + esc(s.name) + (s.modified ? '<i class="mod-dot"></i>' : "") + "</span>" +
-        '<span class="arch-meta">' + (s.file_count || 0) + " 文件 · " + esc(s.remote_host || "本地") +
-        '</span><button class="arch-del" data-action="arch-remove" data-id="' + esc(s.id) + '" aria-label="移除">×</button></li>';
-    });
-    h += "</ul></div></div>";
-
-    if (arch.activeSource) {
-      h += renderArchiveTree();
-    }
-    return h;
-  }
-
-  function renderArchiveTree() {
-    var src = null;
-    for (var i = 0; i < arch.sources.length; i++) {
-      if (arch.sources[i].id === arch.activeSource) src = arch.sources[i];
-    }
-    var h = '<div class="panel arch-tree-panel"><div class="panel-head"><h3>' +
-      esc(src ? src.name : "目录树") + ' · 目录</h3><span class="panel-note">' +
-      (src ? esc(src.path) : "") + "</span></div>";
-    if (arch.treeLoading || !arch.tree) {
-      h += '<div class="fs-row"><span class="fs-meta"><span class="spin"></span> 扫描中…</span></div></div>';
+    if (pub) {
+      h += '<div class="panel arch-stage"><iframe class="arch-frame" sandbox="allow-scripts" ' +
+        'src="/api/artifacts/archive/published?token=' + encodeURIComponent(TOKEN) + '"></iframe></div>';
+      h += '<div class="panel arch-side" style="margin-top:16px"><div class="panel-head"><h3>产物版本</h3>' +
+        '<span class="panel-note">' + arch.versions.length + ' 个版本</span></div><ul class="arch-list">';
+      arch.versions.forEach(function (v) {
+        h += '<li class="arch-item"><span class="arch-name">v' + v.version +
+          (v.status === "published" ? '<i class="mod-dot"></i>' : "") + "</span>" +
+          '<span class="arch-meta">' + esc(v.status) + " · " + esc((v.created_at || "").slice(0, 19)) +
+          " · " + (v.html_size || 0) + " B</span></li>";
+      });
+      h += "</ul></div>";
       return h;
     }
-    if (arch.tree.error) {
-      h += '<div class="inline-note"><span>!</span><span>' + esc(arch.tree.error) + "</span></div></div>";
-      return h;
-    }
-    h += '<div class="arch-tree">' + treeNodes(arch.tree.tree || [], 0) + "</div></div>";
-    return h;
-  }
 
-  function treeNodes(nodes, depth) {
-    if (!nodes.length) return '<div class="tree-empty">空目录</div>';
-    var h = "";
-    nodes.forEach(function (n) {
-      var isDir = n.kind === "dir";
-      h += '<div class="tree-row' + (n.modified ? " is-mod" : "") + '" style="padding-left:' +
-        (depth * 16 + 6) + 'px" data-kind="' + esc(n.kind) + '" data-path="' + esc(n.path) + '">' +
-        '<span class="tree-icon">' + (isDir ? "▸" : "·") + "</span>" +
-        '<span class="tree-name">' + esc(n.name) + "</span>" +
-        (n.modified ? '<span class="tree-mod">已修改</span>' : "") +
-        "</div>";
-      if (isDir && n.children && n.children.length) h += treeNodes(n.children, depth + 1);
-    });
-    return h;
-  }
-
-  function mountArchiveGraph() {
-    var host = document.getElementById("archive-graph");
-    if (!host || typeof ForceGraph === "undefined" || !arch.sources.length) return;
-    if (arch.graph) { try { arch.graph._destructor(); } catch (e) {} arch.graph = null; }
-    var cyan = cssVar("--cyan", "#6fd8ea");
-    var amber = cssVar("--amber", "#ffcf7a");
-    var dim = cssVar("--dim", "#7d8b9c");
-    var line = cssVar("--line", "#2a3442");
-    var sizeMax = 1;
-    arch.sources.forEach(function (s) { if ((s.file_count || 0) > sizeMax) sizeMax = s.file_count; });
-
-    function radius(n) {
-      var f = (n.file_count || 0) / sizeMax;
-      return 5 + Math.sqrt(f) * 9;
-    }
-    // 布局：按 Git 服务分簇，簇内围成小圈——保证全部可见、簇间分离（像星座）
-    var groups = {};
+    h += '<div class="panel"><div class="panel-head"><h3>已导入的仓库</h3>' +
+      '<span class="panel-note">' + arch.sources.length + ' 个 · 尚无产物</span></div><ul class="arch-list">';
     arch.sources.forEach(function (s) {
-      var k = s.remote_host || "local";
-      (groups[k] = groups[k] || []).push(s);
+      h += '<li class="arch-item"><span class="arch-name">' + esc(s.name) +
+        (s.modified ? '<i class="mod-dot"></i>' : "") + "</span>" +
+        '<span class="arch-meta">' + (s.file_count || 0) + " 文件 · " +
+        esc(s.remote_url || "本地") + "</span>" +
+        '<button class="arch-del" data-action="arch-remove" data-id="' + esc(s.id) + '" aria-label="移除">×</button></li>';
     });
-    var keys = Object.keys(groups);
-    // 仿真坐标以 0,0 为中心（不是画布像素），簇沿 x 轴等距排开
-    var spacing = 170;
-    var nodes = [];
-    keys.forEach(function (k, gi) {
-      var members = groups[k];
-      var cx = (gi - (keys.length - 1) / 2) * spacing;
-      var cy = 0;
-      var ring = members.length > 1 ? Math.min(78, 24 + members.length * 10) : 0;
-      members.forEach(function (s, i) {
-        var ang = (i / Math.max(members.length, 1)) * Math.PI * 2 - Math.PI / 2;
-        var n = Object.assign({}, s);
-        n.x = n.fx = cx + Math.cos(ang) * ring;
-        n.y = n.fy = cy + Math.sin(ang) * ring;
-        nodes.push(n);
-      });
-    });
-    var cw0 = host.clientWidth || 900;
-    var ch0 = host.clientHeight || 460;
-    var g = ForceGraph()(host)
-      .width(cw0)
-      .height(ch0)
-      .graphData({ nodes: nodes, links: arch.links.map(function (l) { return Object.assign({}, l); }) })
-      .backgroundColor("rgba(0,0,0,0)")
-      .nodeId("id")
-      .linkSource("from_source_id")
-      .linkTarget("to_source_id")
-      .cooldownTicks(1)
-      .nodeRelSize(1)
-      .enableNodeDrag(true)
-      .onNodeDragEnd(function (n) { n.fx = n.x; n.fy = n.y; })
-      .onNodeClick(function (n) { openArchiveTree(n.id); })
-      .linkColor(function (l) {
-        return l.strength === "strong" ? cyan : line;
-      })
-      .linkWidth(function (l) { return l.strength === "strong" ? 1.2 : 0.5; })
-      .linkLineDash(function (l) { return l.strength === "medium" ? [3, 3] : null; })
-      .linkDirectionalParticles(0)
-      .nodeCanvasObject(function (n, ctx, scale) {
-        var r = radius(n);
-        if (n.modified) {
-          ctx.beginPath();
-          ctx.arc(n.x, n.y, r + 4, 0, Math.PI * 2);
-          ctx.fillStyle = "rgba(255,207,122,0.16)";
-          ctx.fill();
-        }
-        ctx.beginPath();
-        ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
-        ctx.fillStyle = n.modified ? amber : cyan;
-        ctx.globalAlpha = n.modified ? 1 : 0.85;
-        ctx.fill();
-        ctx.globalAlpha = 1;
-        if (scale > 0.55) {
-          var fs = Math.max(9 / scale, 3);
-          ctx.font = fs + "px ui-monospace, monospace";
-          ctx.textAlign = "center";
-          ctx.textBaseline = "top";
-          ctx.fillStyle = dim;
-          ctx.fillText(n.name, n.x, n.y + r + 3 / scale);
-        }
-      })
-      .nodePointerAreaPaint(function (n, color, ctx) {
-        var r = radius(n);
-        ctx.fillStyle = color;
-        ctx.beginPath();
-        ctx.arc(n.x, n.y, r + 3, 0, Math.PI * 2);
-        ctx.fill();
-      });
-    arch.graph = g;
-    // 按节点包围盒精确适配视口（force-graph 默认 zoom 可能裁掉边缘节点）
-    (function fit() {
-      var cw = host.clientWidth || 900, ch = host.clientHeight || 460;
-      var xs = nodes.map(function (n) { return n.x; });
-      var ys = nodes.map(function (n) { return n.y; });
-      var minX = Math.min.apply(null, xs), maxX = Math.max.apply(null, xs);
-      var minY = Math.min.apply(null, ys), maxY = Math.max.apply(null, ys);
-      var pad = 100;
-      var w = Math.max(maxX - minX + pad * 2, 240);
-      var h = Math.max(maxY - minY + pad * 2, 160);
-      var z = Math.min(cw / w, ch / h, 1.6);
-      g.zoom(z).centerAt((minX + maxX) / 2, (minY + maxY) / 2);
-    })();
-    if (window.__LZY_DEBUG) window.__ag = g;
+    h += "</ul>";
+    h += '<div class="inline-note" style="margin:12px 16px 16px"><span>i</span><span>' +
+      "点「构建档案地图」会创建一个任务，由 AI 读取这些仓库并产出页面；产物先入草稿，确认后发布。</span></div></div>";
+    return h;
   }
 
-  function openArchiveTree(sid) {
-    arch.activeSource = sid;
-    arch.tree = null;
-    arch.treeLoading = true;
-    renderApp();
-    API.fetch("/api/archive/sources/" + encodeURIComponent(sid) + "/tree?depth=2")
-      .then(function (d) { arch.tree = d; arch.treeLoading = false; renderApp(); })
-      .catch(function (e) {
-        arch.tree = { error: "扫描失败：" + e.message }; arch.treeLoading = false; renderApp();
-      });
+  function openArchiveBuild() {
+    var lines = arch.sources.map(function (s) {
+      return "- " + s.name + "（" + s.path + "，" + (s.file_count || 0) + " 文件"
+        + (s.remote_url ? "，remote: " + s.remote_url : "") + "）";
+    }).join("\n");
+    var prompt = [
+      "构建档案库页面。",
+      "",
+      "输入素材（本机已导入的仓库）：",
+      lines,
+      "",
+      "要求：",
+      "1. 产出单文件 HTML（内联 CSS/JS），直接可被 iframe 加载。禁止引用外网资源；如需图表库可引用本地 /vendor/force-graph.min.js。",
+      "2. 数据通过 window.__LZY_DATA__ 注入，页面只做渲染，不得调用任何后端接口。",
+      "3. 视觉遵循现有风格：深色背景、等宽字体、青色主色、克制留白。",
+      "4. 内容需体现：仓库规模差异、是否有未提交改动、仓库之间的关联（自行分析 remote/命名/用途推断，并标注依据）。",
+      "5. 页面自带图例与空态说明。",
+      "",
+      "产出后通过 POST /api/artifacts/archive 提交（html + data），再人工确认发布。"
+    ].join("\n");
+    var h = modalHead("ARCHIVE / BUILD", "构建档案地图");
+    h += '<div class="modal-body"><div class="inline-note"><span>i</span><span>' +
+      "这是投喂给任务的关键词模板，可自行修改。产物先入草稿，确认后发布才生效。</span></div>" +
+      '<textarea id="arch-prompt" class="taskbook-editor" style="height:38vh">' + esc(prompt) + "</textarea></div>" +
+      '<div class="modal-foot"><button class="btn" data-action="modal-close">取消</button>' +
+      '<button class="btn btn-primary" data-action="arch-build-copy">复制任务书</button></div>';
+    openModal(h);
   }
 
   function renderVault() {
@@ -735,10 +629,6 @@
       root.innerHTML = renderRules();
     } else if (state.route === "archive") {
       root.innerHTML = renderArchive();
-      // 等一帧：确保容器已完成布局，否则 force-graph 会按错误尺寸初始化画布
-      if (!arch.loading && !arch.err && arch.sources.length) {
-        requestAnimationFrame(function () { mountArchiveGraph(); });
-      }
     } else {
       root.innerHTML = renderVault();
     }
@@ -1322,13 +1212,22 @@
           .then(function () { loadArchive(); })
           .catch(function (e) { toast("刷新失败：" + e.message, "error"); });
         break;
-      case "arch-open": openArchiveTree(el.dataset.id); break;
+      case "arch-open": openArchiveBuild(); break;
+      case "arch-build": openArchiveBuild(); break;
+      case "arch-build-copy": {
+        var ta = document.getElementById("arch-prompt");
+        if (ta) {
+          ta.select();
+          try { document.execCommand("copy"); toast("任务书已复制，可粘贴到新建任务"); }
+          catch (e) { toast("复制失败，请手动全选复制", "warn"); }
+        }
+        break;
+      }
       case "arch-remove": {
         var rid = el.dataset.id;
         API.fetch("/api/archive/sources/" + encodeURIComponent(rid), { method: "DELETE" })
           .then(function () {
             toast("已移除（磁盘文件未改动）");
-            if (arch.activeSource === rid) { arch.activeSource = null; arch.tree = null; }
             loadArchive();
           }).catch(function (e) { toast("移除失败：" + e.message, "error"); });
         break;

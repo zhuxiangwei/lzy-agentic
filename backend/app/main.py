@@ -12,7 +12,7 @@ import time
 from typing import Any
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -357,7 +357,7 @@ async def ws_endpoint(ws: WebSocket) -> None:
         await hub.disconnect(ws)
 
 
-# ── 档案库（§5）：只读多仓库地图 ──────────────────────────────
+# ── 档案库（§5）：只读事实数据，供 AI 任务作为输入 ──────────────
 from . import archive  # noqa: E402
 
 
@@ -380,31 +380,11 @@ async def archive_remove(sid: str) -> dict[str, Any]:
     return {"deleted": archive.remove_source(sid)}
 
 
-@app.get("/api/archive/graph")
-async def archive_graph(include_weak: bool = False) -> dict[str, Any]:
-    """星座网数据：节点=仓库，边=关联。默认不含 weak 边（同父目录等低价值）。"""
-    links = archive.list_links()
-    if not include_weak:
-        links = [l for l in links if l["strength"] != "weak"]
-    return {"nodes": archive.list_sources(), "links": links}
-
-
 @app.post("/api/archive/refresh")
 async def archive_refresh() -> dict[str, Any]:
-    """手动刷新：清状态缓存并重扫。"""
+    """刷新各仓库修改状态（清缓存重扫）。"""
     archive.invalidate_modified()
-    return {"nodes": archive.list_sources()}
-
-
-@app.post("/api/archive/links/refresh")
-async def archive_refresh_links() -> dict[str, Any]:
-    return {"links": archive.refresh_links()}
-
-
-@app.post("/api/archive/links/{link_id}/reject")
-async def archive_reject(link_id: int, body: dict[str, Any] | None = None) -> dict[str, Any]:
-    rejected = True if body is None else bool(body.get("rejected", True))
-    return {"ok": archive.reject_link(link_id, rejected)}
+    return {"sources": archive.list_sources()}
 
 
 @app.get("/api/archive/sources/{sid}/tree")
@@ -413,6 +393,65 @@ async def archive_tree(sid: str, depth: int = 2) -> dict[str, Any]:
         return archive.scan_tree(sid, depth=max(1, min(depth, 6)))
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.get("/api/archive/context")
+async def archive_context() -> dict[str, Any]:
+    """给 AI 任务的分析素材：档案源事实清单（无任何推断）。"""
+    return archive.build_context()
+
+
+# ── 模块产物（§5）：AI 产出的页面与数据，按版本发布 ──────────
+from . import artifacts  # noqa: E402
+
+
+@app.get("/api/artifacts/{module}")
+async def artifacts_list(module: str) -> dict[str, Any]:
+    try:
+        return {"versions": artifacts.list_versions(module)}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/artifacts/{module}")
+async def artifacts_submit(module: str, body: dict[str, Any]) -> dict[str, Any]:
+    try:
+        return artifacts.submit(module, str(body.get("html") or ""),
+                                body.get("data"), str(body.get("prompt") or ""),
+                                body.get("generated_by") or None)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/api/artifacts/{module}/published")
+async def artifacts_published(module: str):
+    """直接返回 HTML 给 iframe 加载（数据已注入）。"""
+    try:
+        html = artifacts.render_html(module)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if html is None:
+        raise HTTPException(status_code=404, detail="该模块尚无已发布产物")
+    return Response(content=html, media_type="text/html; charset=utf-8",
+                    headers={"Content-Security-Policy": "default-src 'none'; "
+                             "style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; "
+                             "img-src 'self' data:; font-src 'self' data:"})
+
+
+@app.post("/api/artifacts/{module}/{pid}/publish")
+async def artifacts_publish(module: str, pid: str) -> dict[str, Any]:
+    try:
+        return artifacts.publish(module, pid)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.delete("/api/artifacts/{module}/{pid}")
+async def artifacts_remove(module: str, pid: str) -> dict[str, Any]:
+    try:
+        return {"deleted": artifacts.remove(module, pid)}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 # ── 静态托管（放最后，避免覆盖 /api 与 /ws）──────────────────
