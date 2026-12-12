@@ -2,48 +2,63 @@
 //!
 //! 职责仅限窗口生命周期：拦截系统关闭并交给前端二次确认、按确认结果关窗、
 //! 启动时先最大化再显示、单实例唤醒。停止后端的语义在前端（POST /api/shutdown）。
+//!
+//! 只能由 start.sh 创建的桌面快捷方式启动：必须由环境变量或命令行参数
+//! 提供 LZY_SHELL_URL；直接双击 exe 缺少该参数时弹窗拒绝并退出。
 
 use tauri::{Emitter, Manager, WebviewWindowBuilder, WindowEvent};
 
-const DEFAULT_URL: &str = "http://127.0.0.1:8765/";
 const CLOSE_REQUESTED_EVENT: &str = "shell://close-requested";
+const URL_ARG_PREFIX: &str = "LZY_SHELL_URL=";
 
-/// 解析后端地址：LZY_SHELL_URL 优先；否则向上查找 backend/data/token 拼 URL；
-/// 都找不到时回退默认地址（无 token，页面会提示未授权）。
-fn resolve_target_url() -> String {
-    if let Ok(v) = std::env::var("LZY_SHELL_URL") {
+/// 解析后端地址：环境变量 LZY_SHELL_URL 优先，其次命令行参数 `LZY_SHELL_URL=<url>`。
+/// 没有任何来源时返回 None —— 直接双击 exe 会被拒绝，不回退到 token 文件或默认地址。
+fn resolve_target_url() -> Option<String> {
+    if let Ok(v) = std::env::var(URL_ARG_PREFIX) {
         if !v.is_empty() {
-            return v;
+            return Some(v);
         }
     }
-    let port = std::env::var("LZY_PORT").unwrap_or_else(|_| "8765".to_string());
-    let mut bases: Vec<std::path::PathBuf> = Vec::new();
-    if let Ok(cwd) = std::env::current_dir() {
-        bases.push(cwd);
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        let mut p = exe.parent().map(|d| d.to_path_buf());
-        for _ in 0..6 {
-            if let Some(dir) = p {
-                bases.push(dir.clone());
-                p = dir.parent().map(|d| d.to_path_buf());
-            } else {
-                break;
+    for arg in std::env::args().skip(1) {
+        if let Some(v) = arg.strip_prefix(URL_ARG_PREFIX) {
+            if !v.is_empty() {
+                return Some(v.to_string());
             }
         }
     }
-    for base in bases {
-        let token_path = base.join("backend").join("data").join("token");
-        if token_path.exists() {
-            if let Ok(token) = std::fs::read_to_string(&token_path) {
-                let token = token.trim();
-                if !token.is_empty() {
-                    return format!("http://127.0.0.1:{}/?token={}", port, token);
-                }
-            }
+    None
+}
+
+/// 缺少 LZY_SHELL_URL：弹窗提示并不允许启动，随后退出进程。
+fn refuse_launch() -> ! {
+    #[cfg(windows)]
+    {
+        use std::ffi::OsStr;
+        use std::os::windows::ffi::OsStrExt;
+
+        fn wide(s: &str) -> Vec<u16> {
+            OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+        }
+        #[link(name = "user32")]
+        extern "system" {
+            fn MessageBoxW(
+                hwnd: *mut std::ffi::c_void,
+                text: *const u16,
+                caption: *const u16,
+                flags: u32,
+            ) -> i32;
+        }
+        let text = wide("不允许私自启动，请通过桌面快捷方式启动 LZY AGENTIC。");
+        let caption = wide("LZY AGENTIC");
+        unsafe {
+            MessageBoxW(std::ptr::null_mut(), text.as_ptr(), caption.as_ptr(), 0x40);
         }
     }
-    DEFAULT_URL.to_string()
+    #[cfg(not(windows))]
+    {
+        eprintln!("不允许私自启动，请通过桌面快捷方式启动 LZY AGENTIC。");
+    }
+    std::process::exit(1);
 }
 
 /// 前端页面就绪后调用：先最大化再显示，避免启动时闪现默认尺寸白窗。
@@ -66,6 +81,12 @@ fn close_ui(app: tauri::AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // 无 LZY_SHELL_URL 一律拒绝：单实例唤醒前先校验，防止直接双击 exe。
+    let target_url = match resolve_target_url() {
+        Some(u) => u,
+        None => refuse_launch(),
+    };
+
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
@@ -74,7 +95,7 @@ pub fn run() {
                 let _ = window.set_focus();
             }
         }))
-        .setup(|app| {
+        .setup(move |app| {
             let config = app
                 .config()
                 .app
@@ -87,8 +108,9 @@ pub fn run() {
                 .initialization_script(include_str!("bridge.js"))
                 .build()?;
 
-            if let Ok(url) = resolve_target_url().parse() {
-                window.navigate(url)?;
+            match target_url.parse() {
+                Ok(url) => window.navigate(url)?,
+                Err(_) => refuse_launch(),
             }
 
             // 拦截系统关闭：页面未就绪（未加载/加载失败）时直接放行，
