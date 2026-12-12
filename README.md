@@ -62,30 +62,32 @@
 
 | 需求 | 定义 | 实现 | 状态 |
 |---|---|---|---|
-| 标识规范（id/label 分离） | conventions §1 | 各模块 | 部分合规（task_type 待改造） |
-| 时间格式（ISO 8601 带偏移 / 整数+单位） | conventions §2 | `tasks.py`、automation（待建） | 部分合规 |
+| 标识规范（id/label 分离） | conventions §1 | `tasks.py` / `web/app.js` 各模块 | 已实现 |
+| 时间格式（ISO 8601 带偏移 / 整数+单位） | conventions §2 | `tasks.py`、automation（待建） | 部分合规（automation 待建） |
 | 平台四层结构 | platform §2 | 整体架构 | 已实现 |
 | 能力边界（仅浏览器） | platform §3 | — | 约束（非功能） |
-| 任务类型 `evolve`（自我进化） | conventions §1.5 / pipelines §5.1 | — | 未实现 |
-| 平台模块任务归档发布（模块仓库合并即发布） | platform §5.5 / v4 §4.2 | — | 未实现 |
+| 任务类型 `evolve`（自我进化） | conventions §1.5 / pipelines §5.1 | `tasks.py` / `gitops.py` / `web/app.js` | 已实现 |
+| 平台模块任务归档发布（模块仓库合并即发布） | platform §5.5 / v4 §4.2 | `gitops.archive_evolve_task()` / `tasks.archive_task()` | 已实现 |
 | 自举闭环 | platform §4 | — | 目标态（部分达成） |
 | 流水线 · 接力迭代 | pipelines §3.1 | `pipeline.py`（与 AB 串接） | 已实现（未抽象） |
 | 流水线 · AB 赛马 | pipelines §3.2 | `pipeline.py`（方案阶段） | 已实现（未抽象） |
 | 流水线 · 圆桌会议 | pipelines §3.3 | — | 需求登记，未实现 |
-| 用户选线 | pipelines §5 | 向导（缺） | 未实现 |
-| 任务类型默认流水线 | pipelines §5.1 | — | 未实现 |
-| 任务类型标识（英文 id + label） | conventions §1.5 | `TASK_TYPES` 仍中文 | 待改造 |
-| 五步任务向导 | v4 §3 | `web/app.js` | 已实现（缺选线步骤） |
+| 用户选线 | pipelines §5 | `web/app.js` / `tasks.py` / `main.py` | 已实现 |
+| 任务类型默认流水线 | pipelines §5.1 | `tasks.DEFAULT_PIPELINE` | 已实现 |
+| 任务类型标识（英文 id + label） | conventions §1.5 | `TASK_TYPES` / `task_type_label()` | 已实现 |
+| 五步任务向导 | v4 §3 | `web/app.js` | 已实现 |
 | 任务书 / 方案 / 执行 / 终审 | v4 §7 | `pipeline.py` | 已实现 |
 | 结构化判定协议 | v4 §6 | `pipeline.py` | 已实现 |
 | 任务状态机 | v4 §7.1 | `tasks.py` | 已实现 |
 | git worktree 痕迹 | v4 §4.1 | `tasks.py` | 已实现 |
 | 任务归档（git 流程） | v4 §4.2 | `tasks.py` | 已实现 |
-| 启动自检 | v4 §9.2 | `preflight.py` | 部分实现（opencode 鉴权口径待改） |
-| 工具箱 · AI 自动登记与人工查看/拉黑/拖拽分类 | v4 §10 | — | 未实现 |
-| 工具箱 · 任务化检测/升级/清理 | v4 §10 | — | 未实现 |
+| 启动自检 | v4 §9.2 | `preflight.py` | 已实现 |
+| 启动快捷方式（拒绝私自启动） | v4 §9.1 / §9.3 | `start.sh` / `gui/src-tauri/src/lib.rs` | 已实现 |
+| 模块页静态挂载与同源 CSP | platform §5.5 | `main.py`（`/modules/`） | 已实现 |
+| 工具箱 · AI 自动登记与人工查看/拉黑/拖拽分类 | v4 §10 | `infra.py` / `main.py` / `web/app.js` | 已实现 |
+| 工具箱 · 任务化检测/升级/清理 | v4 §10 | 由用户在控制台核对执行（非后端命令端点） | 设计约定 |
 | 档案库 · 骨架（导入/构建/展示容器） | v4 §2.2 | `archive.py` + `web/app.js` | 已实现 |
-| 档案库 · 最终展示页面部署 | v4 §2.2 | — | 未实现 |
+| 档案库 · 最终展示页面部署 | v4 §2.2 | `gitops.archive_evolve_task()` + `/modules/` | 已实现 |
 | 自动化规则引擎 | automation-rules §1–§4 | — | 未实现 |
 | 自动化 · 单例调度 | automation-rules §3 | — | 未实现 |
 | 保险柜 | v4 §2 | — | 占位 |
@@ -106,7 +108,7 @@
 
 | 项 | 说明 |
 |---|---|
-| 流水线抽象显式化 | v4 §7 的固定步骤链待改为“拓扑 + 模型分配 + 终止条件”，并落地用户选线与默认映射 |
+| 流水线抽象显式化 | v4 §7 的固定步骤链待改为“拓扑 + 模型分配 + 终止条件”；用户选线与默认映射已落地，圆桌会议仅登记未实现 |
 | 登录模块（二期） | 配合 SSH 隧道 + nginx 转发，使壳子可在其他电脑访问服务 |
 
 ## 设计文档
