@@ -269,7 +269,7 @@
       "</div></div></div>";
 
     var stageIdx = STATUS_STAGE[t.status] || 0;
-    h += '<div class="panel pipeline"><div style="width:100%"><div class="panel-head" style="border:0;padding:0 0 14px"><h3>流水线阶段</h3>' +
+    h += '<div class="panel pipeline"><div style="width:100%"><div class="panel-head" style="border:0;padding:0 0 14px"><h3>任务进展</h3>' +
       '<span class="panel-note">' + esc(STAGES[Math.min(stageIdx, STAGES.length - 1)]) + " · " + esc(t.status) + "</span></div>";
     h += '<div class="stage-track">';
     STAGES.forEach(function (name, i) {
@@ -612,7 +612,7 @@
     h += '<div class="modal-body"><div class="inline-note"><span>i</span><span>可就地修改任务书；确认后进入方案流水线，编辑即确认无驳回。</span></div>' +
       '<textarea id="taskbook-edit" spellcheck="false" style="width:100%;min-height:52vh;margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:9px;background:rgba(4,8,20,0.6);color:var(--muted);font-family:var(--mono);font-size:11px;line-height:1.6;resize:vertical">加载中…</textarea></div>' +
       '<div class="modal-foot"><button class="btn" data-action="modal-close">取消</button>' +
-      '<button class="btn btn-primary" data-action="confirm-taskbook-apply" data-id="' + esc(taskId || "") + '">确认并进入方案流水线</button></div>';
+      '<button class="btn btn-primary" data-action="confirm-taskbook-apply" data-id="' + esc(taskId || "") + '">确认，立即执行</button></div>';
     openModal(h);
     API.fetch("/api/tasks/" + encodeURIComponent(taskId) + "/artifact?name=01-taskbook.md")
       .then(function (d) {
