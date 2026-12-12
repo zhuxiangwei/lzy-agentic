@@ -24,18 +24,20 @@ Windows 侧
 
 - 后端仅支持 WSL/Linux；Windows 环境检测直接拒绝运行。
 - 后端源码运行，**不做二进制打包**。
-- 依赖采用**全局安装、不建虚拟环境**，沿用当前 WSL 用户级 site：`pip install --user fastapi uvicorn`；不建 venv、不装 `python-multipart`（无文件上传）。现有 `websockets` 在用户 site，`jinja2` 来自系统包。依赖清单不单独维护（无 requirements 文件），以本节描述为准，目标机一次性装好即可。
+- 依赖采用**全局安装、不建虚拟环境**，沿用当前 WSL 用户级 site：`pip install --user fastapi uvicorn pyyaml requests`；不建 venv、不装 `python-multipart`（无文件上传）。现有 `websockets` 在用户 site，`jinja2` 来自系统包。依赖清单不单独维护（无 requirements 文件），以本节描述为准，目标机一次性装好即可。
 - 前端是浏览器页面；Windows 额外打包 **Tauri 2 Shell** 管理窗口生命周期（已出 msi / nsis），普通浏览器兜底。
 - Tauri 2 用系统 WebView2 / WKWebView / WebKitGTK，同一套前端代码打包 Windows / Linux / macOS。
 
-### 1.2 运行环境核实结果
+### 1.2 运行环境核实
 
-| 项 | 结果 |
+环境事实不写死在文档中，现场核实方式：
+
+| 项 | 核实方式 |
 |---|---|
-| Windows 访问 WSL 服务 | `127.0.0.1:49374` → 401；NAT 模式 localhost 转发已生效 |
-| WSL | Python 3.14.4、pip 25.1.1；有 `jinja2`、`websockets`，无 FastAPI/Flask/aiohttp；Node 22 / npm 9 |
-| qie-ai | `qie_ai status` 正常；底座 `llamacpp` active，conflicts 为空。该状态只反映底座/端口/单元，**不含推理忙闲信息**。各底座 enabled/active 随切换变化，不作配置基线。推理机是独立主机 `faex1`（`192.168.3.123`）；可用性判定以 `qie_ai status` 能否返回为准（§9.2），不做执行前空闲判定 |
-| Windows WebView2 | 已安装，版本 `158.0.4370.61` |
+| Windows 访问 WSL 服务 | 在 Windows 侧访问 `http://127.0.0.1:49374`，裸 HTTP 401 属预期；鉴权探活见 §9.2 |
+| WSL 依赖 | 用 `python3 --version`、`pip --version`、`node --version` 现查；依赖清单见 §1.1 |
+| qie-ai | `qie_ai status`；只看能否返回，不解析忙闲/单元细节，底座随切换变化 |
+| Windows WebView2 | 检查系统 WebView2 Runtime 是否存在 |
 
 模型服务不做启动预检：执行期按需重启/切换（§7 执行确认），失败即报错并终止任务。
 
@@ -46,9 +48,9 @@ Windows 侧
 四个业务入口是**预设应用入口**：代码只提供骨架与构建引导，真实内容由用户通过控制台跑任务产出（见 [平台架构](platform-architecture.md)）。
 
 - **控制台**：任务列表（标题、类型、状态、创建时间、更新时间）、五步向导、任务详情（时间线、MD 产物、审核报告、人工介入）。**这是执行引擎本体，不走产物化**。
-- **工具箱**：11 个分类，登记路径与参数、安装检测、升级维护、数据清理、操作日志，详见第 10 节。
+- **工具箱**：11 个分类，AI 自动搜索并按分类登记；人工查看、拉黑、拖拽调整分类；检测/升级/清理由任务发起并在控制台人工执行，详见第 10 节。
 - **自动化**：条件触发规则 → 生成不启动的任务，人工批准执行；详见 [自动化规则引擎设计](automation-rules.md)。
-- **档案库**：骨架（导入目录 / 构建入口 / 产物容器 / 版本列表）+ AI 任务产出的内容；代码不做任何视图渲染与关联推断；只读，不做任何 git 写操作；详见 [档案库模块设计](archive-module.md)。
+- **档案库**：骨架（导入目录 / 构建入口 / 展示容器）+ AI 任务产出的最终展示页面；无版本/发布机制；代码不做任何视图渲染与关联推断；只读，不做任何 git 写操作；详见 §2.2。
 - **保险柜**：存放用户名密码、密钥文件等敏感信息，**当前仅预留入口，暂不做方案**；存储、加密、访问控制等细节后续细化（见 §14）。**不接入 AI 流水线**。
 
 ### 2.1 全局设定：引擎
@@ -58,7 +60,18 @@ UI 顶栏右侧常驻一个全局切换项「引擎」，与状态芯片同排�
 - **`lan-llm`**（默认，内网）：`http://192.168.3.123:8080/v1`，在家/局域网内使用，低延迟。
 - **`wan-llm`**（外网）：`https://dashenzhiyan.com/v1`，外出/公网使用，约 1 Mbps。
 
-选择结果写入全局配置，后端据此拼接模型 id 的 provider 前缀（`<provider>/<modelID>`，见 §5）；两套 provider 的模型清单一致，切换网络不改模型名后半段。**生效规则**：只对切换后新建的会话生效；正在执行的会话仍用切换前的 provider，不被打断（每任务新会话、失败重跑也新会话，见 §8）。因全局单任务 worker 串行，同一时刻只有一个会话在跑，切换网络不会造成两个会话混用不同 provider。
+选择结果写入全局配置，后端据此拼接模型 id 的 provider 前缀（`<provider>/<modelID>`，见 §5）；两套 provider 的模型清单一致，切换网络不改模型名后半段。**生效规则**：只对切换后新建的会话生效；正在执行的会话仍用切换前的 provider，不被打断（每次模型调用新会话，见 §8）。因全局单任务 worker 串行，同一时刻只有一个会话在跑，切换网络不会造成两个会话混用不同 provider。
+
+### 2.2 档案库模块
+
+档案库是纯展示入口：骨架为代码，展示内容为 AI 任务产出的最终页面。无版本、发布、回滚机制；页面不满意就重跑任务并重新归档覆盖。
+
+- **骨架**：导入目录（复用 `scope=attachment` 只读选择器）、构建入口（创建任务）、展示容器（加载 `/modules/archive/index.html?token=...`）、刷新状态。
+- **事实数据**：仓库清单、remote 原文、文件/目录数、最后提交时间、未提交改动布尔值；代码只采集事实，不推断关联、不渲染视图。
+- **展示产物**：单文件 HTML，样式与脚本内联；外部依赖在任务阶段下载到部署目录后按本地路径引用。页面从 URL 读取 token 调用同源 `/api/*`，禁止外网。
+- **部署与重跑**：草稿留在任务 worktree；任务归档把最终页面与依赖覆盖到 `data/modules/archive/`（见 §4.2 与 [平台架构](platform-architecture.md) §5.5）。旧版不保留。
+
+**边界**：不做版本列表、发布/回滚、历史查看、关联推断、布局算法、任何 git 写操作。
 
 ---
 
@@ -72,7 +85,6 @@ UI 顶栏右侧常驻一个全局切换项「引擎」，与状态芯片同排�
 | 4 | 输入文字 + 任意数量附件（图片、视频等） | `inputs/`、`inputs/manifest.md` |
 | 5 | 提交任务，任务书由流水线的步骤 A 生成（Ornith）；本步只收集输入，不生成任务书 | `meta.yaml`、`inputs/` |
 
-> 流水线选择尚未实现（见 §7.0）；在此之前 `task_type` 直接决定提示词，不记录 `pipeline` 字段。
 
 ### 3.1 路径与附件
 
@@ -137,10 +149,11 @@ UI 顶栏右侧常驻一个全局切换项「引擎」，与状态芯片同排�
 发起归档后按序执行：
 
 1. **交付**：把成果文档（`90-report.md`、终审结论等沉淀物）从产物目录交付到项目文档体系 `docs/tasks/<task_id>/`；任务书、双方案、中间审核报告等过程件**不交付**，其价值由 git 历史承载。
-2. **删流转件**：工作区产物目录 `.lzy-agentic/` 删除——删的是工作副本，痕迹仍在 commit / tag 里。
-3. **合并（squash）**：把 `lzy/<task_id>` 用 `git merge --squash` 压成**单个 commit** 合回原分支，不让任务过程 commit 污染主干历史；交付文档随该 commit 进项目文档体系，产物目录已删不进主干。
-4. **推送**：有远端则把任务分支连同全部 `lzy/<task_id>/*` tag 推到远端，远端分支保留不自动删除；无远端则跳过，痕迹留本地分支 + tag，日后可自行补推。
-5. **释放**：痕迹落定后删除本地 worktree 与本地任务分支，释放磁盘。
+2. **部署最终产物**：把任务产物中的最终页面、数据文件与本地依赖覆盖到 `<exe目录>/data/modules/<module>/`；lzy-agentic 自身改造任务直接覆盖框架目录。部署目录只留最终版。
+3. **删流转件**：工作区产物目录 `.lzy-agentic/` 删除——删的是工作副本，痕迹仍在 commit / tag 里。
+4. **合并（squash）**：把 `lzy/<task_id>` 用 `git merge --squash` 压成**单个 commit** 合回原分支，不让任务过程 commit 污染主干历史；交付文档随该 commit 进项目文档体系，产物目录已删不进主干。
+5. **推送**：有远端则把任务分支连同全部 `lzy/<task_id>/*` tag 推到远端，远端分支保留不自动删除；无远端则跳过，痕迹留本地分支 + tag，日后可自行补推。
+6. **释放**：痕迹落定后删除本地 worktree 与本地任务分支，释放磁盘。
 
 - **合并冲突**：变数大，归档失败，由发起归档的人自行处理，不纳入任务流程的终止语义。
 - **远端任务分支的删除时机**由用户自行判断（回溯、对比、长期留档等），系统始终保留远端分支与 tag；用户日后删分支时 tag 仍锚定 commit 可达。
@@ -164,8 +177,8 @@ UI 顶栏右侧常驻一个全局切换项「引擎」，与状态芯片同排�
 
 调度约束：
 
-- 全局单任务队列，不并发；底座只用 `llamacpp` / `strata hy4` / `strata inkling`，`qie_ai` 只切底座，模型由 opencode 的 `providerID/modelID` 指定。每次模型调用显式携带模型标识：`providerID` 取全局设定「引擎」（`lan-llm` / `wan-llm`），`modelID` 随步骤取对应底座承载的模型（A=hy4-flash-sq-128、B=Qwen4-35B-A3B-BF16、C=inkling-2-mini-sq-20、D=Qwen3.8-27B-UD-Q8_K_XL），配对见上表。
-- **底座切换是独立串行步骤**：`qie_ai` 切换经局域网 `:8099` 由后端直接发起，**不经 opencode 会话**；四底座互斥，每次切换 = 改自启 + 整机重启（物理耗时 27–55 s，含服务加载，实际耗时不固定）。切换期间不发起其他调用，**必须等目标底座 active 且推理端口就绪才继续下一步**。
+- 全局单任务队列，不并发；qie 底座共三种：`llamacpp` / `strata hy4` / `strata inkling`，互斥切换；`llamacpp` 承载 B（Qwen4-35B-A3B-BF16）与 D（Qwen3.8-27B-UD-Q8_K_XL）两个模型。`qie_ai` 只切底座，模型由 opencode 的 `providerID/modelID` 指定。每次模型调用显式携带模型标识：`providerID` 取全局设定「引擎」（`lan-llm` / `wan-llm`），`modelID` 随步骤取对应底座承载的模型（A=hy4-flash-sq-128、B=Qwen4-35B-A3B-BF16、C=inkling-2-mini-sq-20、D=Qwen3.8-27B-UD-Q8_K_XL），配对见上表。Ornith 为 Windows 独立部署，不计入 qie 底座，也不受 qie 管理。
+- **底座切换是独立串行步骤**：`qie_ai` 切换经局域网 `:8099` 由后端直接发起，**不经 opencode 会话**；三种底座互斥，每次切换 = 改自启 + 整机重启（耗时随机器与加载状态变化，以就绪探测为准）。切换期间不发起其他调用，**必须等目标底座 active 且推理端口就绪才继续下一步**。
   - 超时口径（`models.py` 常量 `SWITCH_TIMEOUT = 300` 秒）：命令等待与就绪轮询共用该值。切换命令因整机重启可能超时不返回，**命令超时不判失败**，转由就绪轮询判定；只有轮询也超过 300 s 仍未就绪才算切换失败（流水线置 aborted）。就绪检查以 `qie_ai status` 的 `units[目标].active == active` 且 `ports.8080 == true` 为准。
 - 每次调用前写 `step` 记录，调用后写产物路径与判定；Windows 部署启停封装为统一接口，异常也必须停止。
 - 模型标识、底座映射、启停命令、超时**集中定义在专用模块并写死**（`models.py` / `ornith.py` / `pipeline.py` 常量），不引入配置文件——单用户定制产品，写死即定稿口径。
@@ -212,9 +225,9 @@ required_changes: |
 
 流水线的**定义、拓扑与选线规则见 [流水线抽象](pipelines.md)**（唯一权威，本节不重复）。
 
-当前实现是**固定步骤链**（AB 赛马用于方案阶段 + 接力迭代用于执行审核的串接），两个抽象尚未显式化。重构方向：把步骤链抽象为「拓扑 + 模型分配 + 终止条件」，任务只声明"用哪条流水线 + 投喂什么关键词"；现有 A/B/C/D 分工、判定协议、git 痕迹、worktree、人工确认点全部保留。
+本设计采用固定步骤链：AB 赛马用于方案阶段，接力迭代用于执行与审核阶段。抽象方向是把步骤链表述为「拓扑 + 模型分配 + 终止条件」，任务只声明"用哪条流水线 + 投喂什么关键词"；现有 A/B/C/D 分工、判定协议、git 痕迹、worktree、人工确认点全部保留。
 
-> 实现状态见 [文档索引](README.md) §3。
+> 实现状态见 [根 README](../README.md) §3。
 
 ---
 
@@ -285,13 +298,13 @@ required_changes: |
 - 后台单任务 worker，HTTP 请求不同步等待模型；状态每步落库，页面刷新重连并回放。
 - **失败即人工介入**：流水线任一步阻塞即置 `aborted`，**不自动重试、不做状态机续跑**——当前不实现复杂的失败恢复。`sessionID` 只记入 step 记录备查，不作为恢复依据。人工处理方式：看审核报告与 git 痕迹，然后终止、删除或重建任务。
 - **opencode 无头运行**：全局常驻 `opencode serve --service`（启动时拉起、不随任务起停），后端经 opencode HTTP API（与 `@opencode-ai/sdk` 等价语义，Python 侧直连）订阅事件流、发送指令；opencode 的 TUI **不呈现**（Tauri Shell 内只有 WebView，无终端通道）。**不用 `opencode run`**——一次性跑完遇 question 无人应答会卡死/失败；也不传 opencode 的 `--worktree` 参数，避免与本方案 worktree 嵌套。
-- **每任务新会话（原则）**：每个任务用 opencode HTTP API `POST /session` 新建独立会话，指定本方案的 worktree 目录为工作目录；会话之间隔离、不复用，避免任务间干扰。后端单任务 worker 保证同一时刻只有一个会话在调用推理机，不违背模型串行约束。任务结束/中止时用 `POST /session/{id}/abort` 收尾（若仍在跑）。`sessionID` 只记入 step 记录备查，不作为恢复依据。
+- **一次性会话（原则）**：每次模型调用用 opencode HTTP API `POST /session` 新建独立会话，指定本方案的 worktree 目录为工作目录；调用完成会话自然结束，不主动 abort。后端单任务 worker 保证同一时刻只有一个会话在调用推理机，不违背模型串行约束。仅人工终止任务时，对仍在运行的当前会话发中断；`sessionID` 只记入 step 记录备查，不作为恢复依据。
 - **question 桥接**（协议对齐 `@opencode-ai/sdk` v2.4.5，后端经 HTTP API 实现）：opencode 自带 question 协议——事件 `question.asked` / `question.replied` / `question.rejected`，结构含 `question`、`header`、`options[{label,description}]`、`multiple?`、`custom?`（`custom` 即"自定义回答"）；后端收到 `question.asked` 经 WS 推 Web 列表框，用户答完调 `POST /api/session/{sessionID}/question/{requestID}/reply`（或 `/reject`），opencode 继续。§7.2 的列表框直接使用此协议，不另造机制。
 
 ### 8.1 安全与端口
 
 - 只绑定 `127.0.0.1`，不监听 `0.0.0.0`。
-- **token 必填**：固定值写入配置、可自行修改；前端 URL 参数传入；`/api/*` 与 WS 全部校验（静态页与根路径豁免：页面本身无敏感数据，token 由页面携带后才可调用 API/WS）。
+- **token 必填且静态**：由 `start.sh` 生成/复用 `backend/data/token`；代码中不保存任何兜底 token。token 只通过带参 URL 传给壳子和页面；`/api/*` 与 WS 全部校验（静态页与根路径豁免）。
 - 端口固定（默认 `8765`），避开 49374 / 8090 / 8094。前端断开不等于任务终止，重开页面恢复接管。
 - 未来可经 SSH 隧道 + nginx 反向代理发布公网，TLS 由 nginx 终止，后端仍只监听本地并保留 token 校验。
 
@@ -304,7 +317,7 @@ required_changes: |
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/health` | 健康检查（带 token） |
-| GET | `/api/status` | 运行状态芯片：qie 可用、opencode 服务正常、流水线忙闲 |
+| GET | `/api/status` | 运行状态芯片：qie 可用、opencode 服务状态、流水线忙闲 |
 | GET/PUT | `/api/settings` | 运行时设定（引擎 lan-llm / wan-llm），持久化 `settings.json` |
 | GET/POST | `/api/tasks` | 任务列表 / 创建（建 worktree、落 inputs、登记附件） |
 | GET/DELETE | `/api/tasks/{id}` | 任务详情（含 steps/artifacts/events）/ 删除（清 worktree 与分支，tag 保留） |
@@ -313,23 +326,23 @@ required_changes: |
 | POST | `/api/tasks/{id}/taskbook` | 生成任务书（Ornith） |
 | POST | `/api/tasks/{id}/archive` | 人工归档：交付→删流转件→squash 合并→推送→释放 |
 | GET | `/api/tasks/{id}/artifact` | 取产物正文 |
-| GET | `/api/fs/browse?scope=` | 只读文件浏览（白名单 + 拒绝 `..`/符号链接逃逸）。`scope=attachment` 限个人目录（任务附件/工作目录）；`scope=tool` 开放 Windows 固定磁盘 + WSL PATH（工具登记） |
-| GET/POST | `/api/infra/tools` | 工具列表 / 登记 |
-| PUT/DELETE | `/api/infra/tools/{id}` | 修改 / 删除 |
-| POST | `/api/infra/tools/{id}/check`、`/upgrade`、`/cleanup/preview`、`/cleanup/execute` | 检测 / 升级 / 清理预览 / 清理执行 |
+| GET | `/api/fs/browse?scope=` | 只读文件浏览（白名单 + 拒绝 `..`/符号链接逃逸）。`scope=attachment` 限个人目录；`scope=tool` 开放 Windows 固定磁盘 + WSL PATH |
+| GET | `/api/infra/tools` | 工具列表（含黑名单标记） |
+| POST | `/api/infra/tools/import` | AI 任务批量登记/更新工具（不执行命令） |
+| PUT | `/api/infra/tools/{id}/category` | 人工拖拽调整分类 |
+| GET | `/api/infra/blacklist` | 黑名单列表 |
+| POST | `/api/infra/blacklist` | 加入黑名单（仅禁用执行） |
+| DELETE | `/api/infra/blacklist/{id}` | 解除黑名单 |
 | GET | `/api/infra/export` | 导出工具登记为 JSON |
-| POST | `/api/infra/import` | 导入工具登记（按 id 更新或新建，不执行命令） |
 | GET | `/api/infra/actions` | 操作日志 |
 | GET/POST | `/api/archive/sources` | 档案源列表 / 导入目录（读 remote、统计规模） |
 | DELETE | `/api/archive/sources/{sid}` | 移除档案源（仅解除关联，不删磁盘文件） |
 | GET | `/api/archive/sources/{sid}/tree` | 扫描目录树（含 git status 修改标记，`depth` 控制层数） |
 | GET | `/api/archive/context` | 给 AI 任务的分析素材（档案源事实清单，无任何推断） |
 | POST | `/api/archive/refresh` | 刷新各仓库修改状态（清缓存重扫） |
-| GET | `/api/artifacts/{module}` | 模块产物版本列表（不含 HTML 正文） |
-| POST | `/api/artifacts/{module}` | 提交产物草稿（html + data + prompt） |
-| GET | `/api/artifacts/{module}/published` | 返回可加载的 HTML（注入 `window.__LZY_DATA__` + CSP） |
-| POST | `/api/artifacts/{module}/{id}/publish` | 发布产物（旧 published 转 archived） |
-| DELETE | `/api/artifacts/{module}/{id}` | 删除产物草稿（已发布版本不可删） |
+| GET | `/modules/{module}/{path}` | 静态挂载最终部署产物目录（同源加载，URL 带 token） |
+
+> 最终产物部署由 `POST /api/tasks/{id}/archive` 完成，不提供 `/api/artifacts/*` 版本/发布接口。
 | POST | `/api/shutdown` | 停止后端（壳子"退出并停止后端"调用） |
 | WS | `/ws` | 事件推送 + 控制命令（abort/archive/confirm_taskbook/answer_question） |
 
@@ -341,47 +354,83 @@ required_changes: |
 
 `start.sh` 手动执行：
 
-1. 环境自检（两项）：qie-ai 可用（`qie_ai status` 能返回）、opencode serve 正常（未运行先拉起）。
+1. 环境自检（两项）：qie-ai 助手可达、opencode serve 鉴权通过（未运行先拉起）。
 2. 不满足：中文提示并退出，不启动服务、不开前端。
 3. 满足：后台持久化启动后端（不随终端关闭），日志写文件。
-4. 轮询端口就绪后，拉起 Tauri Shell（或浏览器）访问 `http://127.0.0.1:<port>?token=<token>`。
-5. 关闭终端不影响后端；停止须显式操作（Shell 的"退出并停止后端"或命令行）。
+4. 轮询端口就绪后，创建/更新 Windows 桌面快捷方式，目标为 Tauri Shell 并带参数 `LZY_SHELL_URL=http://127.0.0.1:<port>?token=<token>`；`start.sh` 不直接拉起壳子。
+5. 用户双击快捷方式启动壳子；直接双击 exe 因缺少 `LZY_SHELL_URL` 会被拒绝并退出。
+6. 关闭终端不影响后端；停止须显式操作（Shell 的"退出并停止后端"或命令行）。
 
 ### 9.2 自检项
 
+**必须自检**（任一不通过即中文提示并退出，不启动服务、不开前端）：
+
 | 检查项 | 方法 | 不通过处理 |
 |---|---|---|
-| qie-ai 可用 | `qie_ai status` 能返回 JSON（助手服务 `:8099` 可达）即可用；不解析忙闲/单元细节 | 中文提示并退出 |
-| opencode serve 正常 | 经 `49374` 带鉴权探活（裸 HTTP 401 属预期，鉴权通过才算正常）；未运行则先拉起 `opencode serve --service` | 拉起失败 → 退出 |
+| qie-ai 助手可达 | `qie_ai status` 能返回 JSON；不解析忙闲/单元细节 | 中文提示并退出 |
+| opencode serve 鉴权通过 | 经 `49374` 带鉴权探活（未运行先拉起 `opencode serve --service`）；裸 HTTP 401 不算通过 | 拉起失败或鉴权未通过 → 退出 |
 
-> 其余依赖**不做启动预检**：Ornith 用时直接重启使用，用不了即报错终止（§7）；A–D 模型经 opencode 调用，其背后推理服务的可用性不由本项目检测——opencode 报错即终止任务（§7）；底座切换在执行期进行。小模型属 opencode 管辖，不在本项目范围。
+**不做启动自检**：Ornith（用时启停）、A–D 模型与其背后推理服务（执行期由 opencode 报错感知）、qie 底座切换（执行期进行）、GPU/推理机空闲、工具箱登记项、视觉模型。运行态状态芯片只报 qie 可用、opencode 服务状态、流水线忙闲，不报推理机空闲。
 
 ### 9.3 Tauri 2 Shell
 
-- Windows 用系统 WebView2（已装 `158.0.4370.61`），macOS 用 WKWebView，Linux 用 WebKitGTK。
+- Windows 用系统 WebView2，macOS 用 WKWebView，Linux 用 WebKitGTK；WebView2 是否安装现场核实。
 - **无边框皮肤窗口**：无系统标题栏、托盘、系统窗口按钮。窗口以隐藏方式创建，前端首帧就绪后**先最大化再显示**，避免启动瞬间闪现默认尺寸白窗。
 - **自绘窗口控制**：左侧导航栏底部竖排三枚图标按钮（无文字）——最小化、最大化/还原、退出；退出用电源图标并以危险色区分。
 - **窗口标题固定**为 `LZY AGENTIC`，不随页面内路由或详情切换变化；顶栏面包屑固定显示「// 天枢座舱」，同样不随入口切换。
-- **单实例**：重复启动不新开窗口，而是唤醒（还原+置前）已有窗口后让新进程退出。`start.sh` 拉起壳子前会先结束旧壳进程再启动，以保证加载最新 URL——这是启动脚本的显式重启策略，与单实例唤醒不冲突。
+- **单实例**：重复双击快捷方式不新开窗口，而是唤醒（还原+置前）已有窗口后让新进程退出。
+- **拒绝私自启动**：缺少 `LZY_SHELL_URL` 参数时（直接双击 exe），弹窗提示"不允许私自启动"，用户确认后退出。该参数由 `start.sh` 创建的快捷方式唯一提供。
 - Shell 只负责窗口生命周期。关闭按钮 / Alt+F4 → Rust 捕获 `CloseRequested` → `api.prevent_close()` → 前端弹二次确认，选项为**仅退出界面（后端继续）/ 退出并停止后端 / 取消**。
 - 确认关窗走 `destroy()`（不触发 `CloseRequested`，避免"关闭→再拦截"死循环）；页面尚未就绪（未加载/加载失败）时直接放行关闭，防止卡死。
 - **退出并停止后端**：注入脚本 `POST /api/shutdown`，后端先返回响应、再对自身发 SIGTERM 优雅退出，脚本随即关窗；停止失败也关窗。
 - 无边框下的拖拽区只挂在顶栏左右两栏与品牌区，双击顶栏空白处切换最大化/还原，避免拖动吞掉控件点击。
 - 浏览器兜底保留 `beforeunload` + 后端可恢复。备选壳 Wails 3；不采用 Electron / Neutralinojs / pywebview / Qt WebEngine。
 
+**构建与目录**
+
+- 前置：Rust 稳定版（MSVC 目标）、系统 WebView2、Node/npm（Tauri CLI）、Pillow（图标脚本）；后端启动后才有页面可加载。
+- `gui/` 目录：`package.json`、`scripts/gen_icons.py`、`src-tauri/` 下 `Cargo.toml`、`build.rs`、`tauri.conf.json`、`capabilities/default.json`、`icons/`、`src/{main.rs, lib.rs, bridge.js}`。
+- 构建：`cd gui && npm install && npm run icons && npm run dev|build`（打包目标 msi + nsis）。
+
+**加载与桥接**
+
+- `withGlobalTauri: true` 使前端直接用 `window.__TAURI__` 的 `invoke` / `listen`，无需前端构建。
+- capabilities 通过 `remote.urls` 放行 `http://127.0.0.1:*` / `http://localhost:*`。
+- `bridge.js` 作为 initialization_script 注入：首帧后 invoke `show_window`；接管 `[data-action]`（`close-ui` / `close-stop` / `win-minimize` / `win-maximize`）；设置拖拽区；锁定标题；监听 `shell://close-requested`。
+- 壳选型结论固化于此（原历史调研文档已删除）：采用 Tauri 2，备选 Wails 3，不采用 Electron / Neutralinojs / pywebview / Qt WebEngine。
+
 ---
 
 ## 10. 工具箱模块
 
-侧栏入口名为**工具箱**（模块内部仍沿用 `infra` 命名，接口前缀不变）。
+侧栏入口名为**工具箱**（模块内部仍沿用 `infra` 命名）。工具清单由 AI 任务自动搜索并按分类登记；人工只查看、拉黑、拖拽调整分类。
 
-- 11 个分类：开发环境、网络、工具软件、调试和日志、自动测试、浏览器、办公套件、图像处理、三维建模、游戏引擎、音视频。
-- 字段：`id`、`category`、`name`、`path_kind`、`path`、`args`、`env`、`version_cmd`、`check_cmd`、`upgrade_cmd`、`cleanup_rules`、`enabled`、`notes`。
-- 功能：登记编辑、安装检测（已安装/未检测到/检测失败）、升级维护、数据清理、操作日志。
-- 安全：不提供任意命令输入框，只执行白名单预定义命令；升级/清理先预览、二次确认；清理先扫描只读清单 → 警告 + 列路径 + 确认 → 备份 → 回收站 → 每批最多 10 项、失败即停；禁止个人目录递归清理；动作写 `infra_action`，失败不静默重试。
-- 与 `start.sh` 联动：qie-ai 等登记为工具箱条目，自检读取同一份配置（尚未联动：自检走环境变量与内置路径，两处维护）。
+11 个分类固定为：开发环境、网络、工具软件、调试和日志、自动测试、浏览器、办公套件、图像处理、三维建模、游戏引擎、音视频。
 
-端点：`GET/POST/PUT/DELETE /api/infra/tools`、`POST /api/infra/tools/{id}/{check|upgrade|cleanup/preview|cleanup/execute}`、`GET /api/infra/actions`。
+| 字段 | 说明 |
+|---|---|
+| `id` / `category` / `name` | 唯一标识、分类、显示名 |
+| `path_kind` | 形态：`file` / `dir` / `url` / `cmd` |
+| `path` / `args` / `env` | 路径、默认参数、环境变量 |
+| `version_cmd` / `check_cmd` / `upgrade_cmd` / `cleanup_rules` | AI 登记的命令元数据；执行由任务在 opencode 权限内完成 |
+| `blacklisted` | 是否被人工拉黑；拉黑仅禁用执行 |
+| `enabled` / `notes` | 是否参与视图、备注 |
+
+**功能边界**
+
+- **AI 自动登记**：进入工具箱点按钮创建任务，AI 自动搜索工具并按分类登记，经导入接口写入 `infra_tool`；不提供人工登记/编辑命令的表单。同名或同路径去重，分类必须属于固定 11 类。
+- **人工操作**：查看列表、拉黑/解除、拖拽工具到分类标签调整分类。拖拽只改 `category`，人工结果优先，后续 AI 不得覆盖。
+- **黑名单**：只禁用执行，不隐藏、不删除登记；列表明确标记，AI 任务不得调用被拉黑工具。
+- **执行**：检测/升级/清理由任务在 opencode 权限内完成；后端不提供任意命令执行端点。升级/清理仍需预览与二次确认；清理遵循扫描只读 → 确认 → 备份 → 回收站 → 每批最多 10 项、失败即停。
+- **日志**：任务发起、执行结果、分类调整、黑名单变更写入 `infra_action`。
+
+**安全与自检边界**
+
+- 后端不提供任意命令执行能力，也不提供人工登记/编辑端点。
+- 启动自检只做 §9.2 两项；工具箱登记项不参与自检，不在启动时执行命令。
+- 工具清单视图由任务产出，登记数据与黑名单仍为结构化表（见 §11）。
+
+端点：`GET /api/infra/tools`、`POST /api/infra/tools/import`、`PUT /api/infra/tools/{id}/category`、`GET/POST /api/infra/blacklist`、`DELETE /api/infra/blacklist/{id}`、`GET /api/infra/actions`、`GET /api/infra/export`。
 
 ---
 
@@ -395,10 +444,12 @@ SQLite 默认 `backend/data/workbench.db`（可用 `LZY_DATA_DIR` 覆盖目录�
 | `step` | id, task_id, name, model, status, input_paths, output_path, verdict, commit_sha, started_at, ended_at |
 | `artifact` | id, task_id, step_id, path, kind, sha256, created_at |
 | `event` | id, task_id, level, message, ts, step, model, artifact, verdict |
-| `infra_tool` | id, category, name, path_kind, path, args, env, version_cmd, check_cmd, upgrade_cmd, cleanup_rules, enabled, notes, created_at, updated_at |
+| `infra_tool` | id, category, name, path_kind, path, args, env, version_cmd, check_cmd, upgrade_cmd, cleanup_rules, blacklisted, enabled, notes, created_at, updated_at |
+| `infra_blacklist` | id, name, path, reason, created_at |
 | `infra_action` | id, tool_id, action, status, message, detail, ts |
 | `archive_source` | id, name, path, is_git, remote_url, file_count, dir_count, last_commit_at, created_at, updated_at（只记事实，不做关联推断） |
-| `module_artifact` | id, module, version, status（draft/published/archived）, html, data, prompt, generated_by, created_at, published_at |
+
+最终部署产物不入库，放在 `<exe目录>/data/modules/<module>/`；lzy-agentic 自身产物直接覆盖框架目录。
 
 `report` 表在设计中预留（独立报告实体），当前实现未启用——终止报告与审核结论已分别落在 `90-report.md` 产物和 `step.verdict` 中。
 
@@ -414,14 +465,14 @@ SQLite 默认 `backend/data/workbench.db`（可用 `LZY_DATA_DIR` 覆盖目录�
 |---|---|---|
 | `opencode.network` | 全局设定「引擎」：`lan`（内网 `lan-llm`，默认）/ `wan`（外网 `wan-llm`）；决定模型 id 的 provider 前缀 | 可配置：`settings.json` 键 `network` |
 | `server.port` | 后端端口，默认 8765 | 可配置：`LZY_PORT` |
-| `server.token` | **必填**，固定值可改；HTTP/WS 校验，前端 URL 参数传入 | 可配置：`LZY_TOKEN`（start.sh 生成/复用 token 文件） |
+| `server.token` | **必填且静态**：HTTP/WS 校验，URL 参数传入；代码无兜底值 | `LZY_TOKEN`（start.sh 生成/复用 `backend/data/token`） |
 | `models.*` | 各角色的模型名后半段 + qie-ai 底座映射（provider 前缀由 `opencode.network` 拼出） | `models.py` 常量 |
-| `models.ornith` | Windows 部署标识、启停命令；`context` / `reasoning_budget` / `max_output` / `temperature` 由 `start_ornith.ps1` 参数承载 | `ornith.py` 常量 |
+| `models.ornith` | Windows 部署标识与启停命令由 `ornith.py` 常量承载；`context` / `reasoning_budget` / `max_output` / 采样参数由 `start_ornith.ps1` 固定，API 不重复传 | `ornith.py` 常量 + `start_ornith.ps1` 启动参数 |
 | `windows_deployment.start/stop` | 启停命令（含 host 改写、后台启动、health 轮询） | `ornith.py` 启停实现 |
 | `paths.tasks_root` | 产物目录相对名，默认 `.lzy-agentic`，位于任务 worktree 分支根下，不作为工作目录 | `.lzy-agentic` 常量 |
 | `prompts.*` | 各步骤提示词模板，含判定协议与任务书提问的 `questions` 输出约定 | `pipeline.py` 内集中定义 |
-| `infra.*` | 工具箱工具登记与安全规则 | 等效承载：`infra_tool` 表字段 + `infra.py` 安全规则 |
-| `artifacts.*` | 产物模块白名单（`archive` / `toolbox` / `automation`）、单份 HTML 上限 4MB | `artifacts.py` 的 `MODULES` |
+| `infra.*` | 工具箱分类、黑名单规则、执行禁用边界 | `infra_tool` / `infra_blacklist` 表字段 + 任务侧约束 |
+| `paths.modules_root` | 最终部署产物根目录，静态挂载到 `/modules/` | `LZY_MODULES_ROOT`（`start.sh` 从 exe 目录推导并转 WSL 路径）；Windows 侧 `<exe目录>/data/modules/` |
 | `automation.*` | 调度扫描周期 30s、锁文件路径、连续失败上限 5 | 待实现时集中定义 |
 | `archive.*` | 仓库修改状态缓存 TTL 30s | `archive.py` |
 
@@ -444,7 +495,7 @@ SQLite 默认 `backend/data/workbench.db`（可用 `LZY_DATA_DIR` 覆盖目录�
 ## 14. 待定事项
 
 1. 保险柜的存储、加密与访问控制方案。
-2. SSH 隧道 + nginx 公网发布细节。
+2. SSH 隧道 + nginx 公网发布细节；未来登录模块（二期），使壳子可在其他电脑访问服务。
 3. Tauri 2 异形/透明窗口在三平台的实际表现，实施时验证。
 
 > **命名口径**：项目名 / 代号 / 可执行文件名 / 窗口标题均为 `lzy-agentic`（窗口标题固定显示 `LZY AGENTIC`）。页面顶栏面包屑「// 天枢座舱」仅为产品宣传文案，与项目名区分；将来若改宣传名，只替换这处文案（面包屑），项目名、窗口标题、README 标题与代号均不变。
