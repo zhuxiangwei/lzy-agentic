@@ -49,8 +49,8 @@ class PipelineWorker:
         self._spawn(self._run_taskbook, task_id)
 
     def start_execution(self, task_id: str) -> None:
-        """单独启动执行阶段（步骤 C→D），用于方案已就绪后的重跑。"""
-        self._spawn(self._run, task_id)
+        """按任务所选流水线启动（兼容旧调用；任务原子化后不再有单独执行阶段）。"""
+        self._spawn(self._run_after_confirm, task_id)
 
     def _run_taskbook(self, task_id: str) -> None:
         try:
@@ -254,7 +254,7 @@ class PipelineWorker:
         self._spawn(self._run_after_confirm, task_id)
         return {"status": "plan_dual", "started": True}
 
-    # ── 步骤 B 起，串起后续全流程 ──
+    # ── 任务书确认后：按 pipeline 分派两条原子流水线 ──
     def _run_after_confirm(self, task_id: str) -> None:
         self._current_task_id = task_id
         self._pending_question = None
@@ -262,85 +262,108 @@ class PipelineWorker:
             task = tasks.get_task(task_id)
             if not task:
                 raise ValueError("任务不存在")
-            if not self._plan_stage(task):
-                return  # 方案阶段终止
-            self._execution_stage(task)
-            self._review_stage_B(task)
-            self._review_stage_C(task)
-            self._final_review_D(task)
+            pipe = task.get("pipeline") or tasks.resolve_pipeline(task["type"], None)
+            if pipe == "relay":
+                self._run_relay(task)
+            elif pipe == "race":
+                self._run_race(task)
+            else:
+                raise ValueError(f"未知流水线: {pipe}")
         except Exception as exc:
             tasks.record_event(task_id, "error", f"流水线异常: {exc}")
             tasks.set_status(task_id, "aborted", f"流水线异常: {exc}")
 
-    def _plan_stage(self, task: dict[str, Any]) -> bool:
-        """步骤 B：A/B 双方案 → C 融合 → A/B 复核。返回 False 表示已终止。"""
+    def _run_relay(self, task: dict[str, Any]) -> None:
+        """接力赛：任务书 → A → B → C → D，任一棒认可即提前交付。"""
+        task_id = task["id"]
+        worktree = Path(task["worktree_path"])
+        storage = Path(task["storage_dir"])
+        prev = (storage / "01-taskbook.md").read_text(encoding="utf-8")
+        batons = (("A", "20-relay-A.md", "relay_A"),
+                  ("B", "21-relay-B.md", "relay_B"),
+                  ("C", "22-relay-C.md", "relay_C"),
+                  ("D", "23-relay-D.md", "relay_D"))
+        for role, out, status in batons:
+            name = models.model_name(role)
+            tasks.set_status(task_id, status, f"{role} 棒接力中")
+            tasks.record_event(task_id, "info", f"{role} 棒接力", step=status, model=name)
+            model = models.switch_model(role)
+            text = self._run_model(worktree, model,
+                                   self._prompt_relay(task, role, prev), storage / out)
+            verdict = parse_verdict(text)
+            self._commit_step(task, step=status, model=name, verdict=verdict.verdict,
+                              note=f"接力 {role}", artifacts=[str(storage / out)])
+            tasks.record_event(
+                task_id, "info" if not verdict.is_blocking else "warn",
+                f"{role} 棒判定 {verdict.verdict}",
+                step=status, model=name, artifact=out, verdict=verdict.verdict)
+            gitops.add_tag(worktree, task_id, f"relay-{role.lower()}-passed")
+            if not verdict.is_blocking:
+                # 认可即交付；D 认可即终审通过
+                tasks.set_status(task_id, "done", f"{role} 棒认可，交付")
+                return
+            prev = text  # 不认可：把自己的版本传给下一棒
+        # D 也不认可 → 终止 + 报告 + 人工介入
+        self._abort_with_report(task, "relay_D", verdict)
+
+    def _run_race(self, task: dict[str, Any]) -> None:
+        """赛马：A/B 隔离产出 → C 融合 → 打回 A/B 复核；任一不认可即终止。"""
         task_id = task["id"]
         worktree = Path(task["worktree_path"])
         storage = Path(task["storage_dir"])
         book = (storage / "01-taskbook.md").read_text(encoding="utf-8")
 
-        # B1：A、B 各出方案
-        tasks.set_status(task_id, "plan_dual", "A/B 出双方案")
+        # 1) A、B 隔离产出
+        tasks.set_status(task_id, "race_produce", "A/B 隔离产出")
         for role, out in (("A", "10-plan-hy4flash.md"), ("B", "11-plan-qwen4.md")):
             name = models.model_name(role)
-            tasks.record_event(task_id, "info", f"{role} 出方案",
-                               step="plan_dual", model=name)
+            tasks.record_event(task_id, "info", f"{role} 隔离产出", step="race_produce", model=name)
             model = models.switch_model(role)
-            self._run_model(worktree, model, self._prompt_plan(task, book, role),
-                            storage / out)
-            self._commit_step(task, step="plan_dual", model=name,
-                              note=f"方案 {role}",
-                              artifacts=[str(storage / out)])
+            self._run_model(worktree, model, self._prompt_plan(task, book, role), storage / out)
+            self._commit_step(task, step="race_produce", model=name,
+                              note=f"赛马 {role}", artifacts=[str(storage / out)])
+        gitops.add_tag(worktree, task_id, "race-produced")
 
-        # B2：C 融合
-        tasks.set_status(task_id, "plan_merge", "C 融合方案")
-        tasks.record_event(task_id, "info", "C 融合两份方案",
-                           step="plan_merge", model=models.model_name("C"))
+        # 2) C 裁决融合
+        tasks.set_status(task_id, "race_merge", "C 裁决融合")
+        name = models.model_name("C")
+        tasks.record_event(task_id, "info", "C 裁决融合", step="race_merge", model=name)
         model = models.switch_model("C")
-        merged = self._run_model(worktree, model, self._prompt_merge(task),
-                                 storage / "12-plan-merged.md")
-        # 判定从独立短文件读：长方案正文里追加 YAML 模型常漏写（§6）
+        merged = self._run_model(worktree, model, self._prompt_merge(task), storage / "12-plan-merged.md")
         verdict_path = storage / "12-verdict.yaml"
         verdict_text = verdict_path.read_text(encoding="utf-8") if verdict_path.is_file() else merged
         verdict = parse_verdict(verdict_text)
-        self._commit_step(task, step="plan_merge", model=models.model_name("C"),
-                          verdict=verdict.verdict, note="融合方案",
-                          artifacts=[str(storage / "12-plan-merged.md")])
+        self._commit_step(task, step="race_merge", model=name, verdict=verdict.verdict,
+                          note="裁决融合", artifacts=[str(storage / "12-plan-merged.md")])
         tasks.record_event(
             task_id, "info" if not verdict.should_abort else "error",
             f"融合结论 {verdict.verdict} / 分歧 {verdict.divergence}",
-            step="plan_merge", model=models.model_name("C"),
-            artifact="12-plan-merged.md", verdict=verdict.verdict)
+            step="race_merge", model=name, artifact="12-plan-merged.md", verdict=verdict.verdict)
         if verdict.should_abort:
-            self._abort_with_report(task, "plan_merge", verdict)
-            return False
-        gitops.add_tag(worktree, task_id, "plan-merged")
+            self._abort_with_report(task, "race_merge", verdict)
+            return
+        gitops.add_tag(worktree, task_id, "race-merged")
 
-        # B3：A、B 复核接受度
-        tasks.set_status(task_id, "plan_confirm", "A/B 复核融合方案")
+        # 3) 打回 A、B 复核认可
+        tasks.set_status(task_id, "race_confirm", "A/B 复核融合结果")
         for role, out in (("A", "13-confirm-hy4flash.md"), ("B", "14-confirm-qwen4.md")):
             name = models.model_name(role)
-            tasks.record_event(task_id, "info", f"{role} 复核融合方案",
-                               step="plan_confirm", model=name)
+            tasks.record_event(task_id, "info", f"{role} 复核", step="race_confirm", model=name)
             model = models.switch_model(role)
             text = self._run_model(worktree, model,
-                                   self._prompt_confirm_plan(task, role),
-                                   storage / out)
+                                   self._prompt_confirm_plan(task, role), storage / out)
             v = parse_verdict(text)
-            self._commit_step(task, step="plan_confirm", model=name,
-                              verdict=v.verdict, note=f"复核 {role}",
-                              artifacts=[str(storage / out)])
+            self._commit_step(task, step="race_confirm", model=name, verdict=v.verdict,
+                              note=f"复核 {role}", artifacts=[str(storage / out)])
             tasks.record_event(
                 task_id, "info" if not v.is_blocking else "error",
                 f"{role} 复核结论 {v.verdict}",
-                step="plan_confirm", model=name, artifact=out, verdict=v.verdict)
+                step="race_confirm", model=name, artifact=out, verdict=v.verdict)
             if v.is_blocking:
-                self._abort_with_report(task, "plan_confirm", v)
-                return False
-        gitops.add_tag(worktree, task_id, "plan-accepted")
-        tasks.record_event(task_id, "info", "融合方案通过双模型复核，进入执行",
-                           step="plan_confirm")
-        return True
+                self._abort_with_report(task, "race_confirm", v)
+                return
+        gitops.add_tag(worktree, task_id, "race-accepted")
+        tasks.set_status(task_id, "done", "A/B 均认可，交付")
 
     def _abort_with_report(self, task: dict[str, Any], step: str, verdict: Any) -> None:
         """终止任务并写 90-report（不归档，人工自行收拾）。"""
@@ -402,21 +425,6 @@ class PipelineWorker:
         tasks.record_event(self._current_task_id, "warn",
                            f"用户拒绝提问 request={rid}", step="question", model="human")
         return {"rejected": True, "request_id": rid}
-
-    def _run(self, task_id: str) -> None:
-        self._current_task_id = task_id
-        self._pending_question = None
-        try:
-            task = tasks.get_task(task_id)
-            if not task:
-                raise ValueError("任务不存在")
-            self._execution_stage(task)   # A 执行
-            self._review_stage_B(task)    # B 审核/就地修正
-            self._review_stage_C(task)    # C 复核
-            self._final_review_D(task)    # D 终审
-        except Exception as exc:
-            tasks.record_event(task_id, "error", f"流水线异常: {exc}")
-            tasks.set_status(task_id, "aborted", f"流水线异常: {exc}")
 
     def _run_model(self, worktree: Path, model: dict[str, str],
                    prompt: str, out_path: Path) -> str:
@@ -501,173 +509,21 @@ class PipelineWorker:
             tasks.record_artifact(task["id"], rel, kind="MD", step=rec["id"])
         return sha
 
-    def _execution_stage(self, task: dict[str, Any]) -> None:
-        task_id = task["id"]
-        worktree = Path(task["worktree_path"])
-        storage = Path(task["storage_dir"])
-        name = models.model_name("A")
-
-        tasks.set_status(task_id, "execution_A", "进入执行阶段")
-        tasks.record_event(task_id, "info", "A 执行开始",
-                           step="execution_A", model=name)
-        model = models.switch_model("A")
-        self._run_model(worktree, model, self._prompt_exec(task),
-                        storage / "20-execution.md")
-        self._commit_step(task, step="execution_A", model=name,
-                          verdict="PASS", note="执行产物",
-                          artifacts=[str(storage / "20-execution.md")])
-        gitops.add_tag(worktree, task_id, "executed")
-        tasks.record_event(task_id, "info", "A 执行完成",
-                           step="execution_A", model=name,
-                           artifact="20-execution.md", verdict="PASS")
-        tasks.set_status(task_id, "review_B", "执行完成，进入审核")
-
-    def _review_stage_B(self, task: dict[str, Any]) -> None:
-        """步骤 C.2：B 审核 → 21-review-qwen4.md；阻塞则就地改写 20-execution.md。"""
-        task_id = task["id"]
-        worktree = Path(task["worktree_path"])
-        storage = Path(task["storage_dir"])
-        name = models.model_name("B")
-
-        tasks.set_status(task_id, "review_B", "B 审核开始")
-        tasks.record_event(task_id, "info", "B 审核开始",
-                           step="review_B", model=name)
-        model = models.switch_model("B")
-        review_md = self._run_model(worktree, model, self._prompt_review_B(task),
-                                    storage / "21-review-qwen4.md")
-        verdict = parse_verdict(review_md)
-        self._commit_step(task, step="review_B", model=name,
-                          verdict=verdict.verdict, note="B 审核",
-                          artifacts=[str(storage / "21-review-qwen4.md")])
-        tasks.record_event(task_id, "info", f"B 审核结论 {verdict.verdict}",
-                           step="review_B", model=name,
-                           artifact="21-review-qwen4.md", verdict=verdict.verdict)
-
-        if verdict.is_blocking:
-            tasks.set_status(task_id, "revise_B", "B 就地修正")
-            tasks.record_event(task_id, "info", "B 就地改写执行产物",
-                               step="revise_B", model=name)
-            self._run_model(worktree, model, self._prompt_revise_B(task),
-                            storage / "20-execution.md")
-            self._commit_step(task, step="revise_B", model=name,
-                              verdict="PASS", note="revise#1", revise_round=1,
-                              artifacts=[str(storage / "20-execution.md")])
-            gitops.add_tag(worktree, task_id, "execution-revised#1")
-            tasks.record_event(task_id, "info", "B 修正完成",
-                               step="revise_B", model=name,
-                               artifact="20-execution.md", verdict="PASS")
-        tasks.set_status(task_id, "review_C", "进入 C 复核")
-
-    def _review_stage_C(self, task: dict[str, Any]) -> None:
-        """步骤 C.3：C 复核 → 22-review-inkling.md；到位进 D，否则写 90-report 终止。"""
-        task_id = task["id"]
-        worktree = Path(task["worktree_path"])
-        storage = Path(task["storage_dir"])
-        name = models.model_name("C")
-
-        tasks.set_status(task_id, "review_C", "C 复核开始")
-        tasks.record_event(task_id, "info", "C 复核开始",
-                           step="review_C", model=name)
-        model = models.switch_model("C")
-        review_md = self._run_model(worktree, model, self._prompt_review_C(task),
-                                    storage / "22-review-inkling.md")
-        verdict = parse_verdict(review_md)
-        self._commit_step(task, step="review_C", model=name,
-                          verdict=verdict.verdict, note="C 复核",
-                          artifacts=[str(storage / "22-review-inkling.md")])
-        tasks.record_event(task_id, "info", f"C 复核结论 {verdict.verdict}",
-                           step="review_C", model=name,
-                           artifact="22-review-inkling.md", verdict=verdict.verdict)
-
-        if verdict.is_blocking:
-            (storage / "90-report.md").write_text(
-                f"# 任务终止报告\n\nC 复核未通过：{verdict.verdict}\n\n"
-                f"{verdict.reasons}\n", encoding="utf-8")
-            self._commit_step(task, step="review_C", model=name,
-                              verdict=verdict.verdict, note="C 复核未通过",
-                              artifacts=[str(storage / "90-report.md")])
-            tasks.record_event(task_id, "error", f"C 复核未通过：{verdict.verdict}",
-                               step="review_C", model=name, verdict=verdict.verdict)
-            tasks.set_status(task_id, "aborted", "C 复核未通过")
-            return
-
-        gitops.add_tag(worktree, task_id, "review-c-passed")
-        tasks.set_status(task_id, "final_review_D", "C 复核通过，进入终审")
-
-    def _final_review_D(self, task: dict[str, Any]) -> None:
-        """步骤 D：D 终审（Qwen3.8-27B）→ 30-final-review-27b.md，打 tag，任务 done。"""
-        task_id = task["id"]
-        worktree = Path(task["worktree_path"])
-        storage = Path(task["storage_dir"])
-        name = models.model_name("D")
-
-        tasks.set_status(task_id, "final_review_D", "D 终审开始")
-        tasks.record_event(task_id, "info", "D 终审开始",
-                           step="final_review_D", model=name)
-        model = models.switch_model("D")
-        prompt = (
-            f"你是终审模型 D。请对任务《{task['title']}》做最终审核。\n"
-            f"阅读执行报告 {storage}/20-execution.md、B 审核 {storage}/21-review-qwen4.md、"
-            f"C 复核 {storage}/22-review-inkling.md，并查看工作目录的 git 提交历史（git log）。\n"
-            f"用 write 工具把终审报告写入：{storage}/30-final-review-27b.md\n"
-            f"报告末尾包含结构化判定 YAML：\n"
-            f"verdict: PASS|MINOR|MAJOR|REJECT\ndivergence: none|minor|major\n"
-            f"blocking: true|false\nreasons: |\n  说明\nrequired_changes: |\n  改进\n"
-        )
-        review_md = self._run_model(worktree, model, prompt,
-                                    storage / "30-final-review-27b.md")
-        verdict = parse_verdict(review_md)
-        self._commit_step(task, step="final_review_D", model=name,
-                          verdict=verdict.verdict, note="终审",
-                          artifacts=[str(storage / "30-final-review-27b.md")])
-        tasks.record_event(task_id, "info", f"D 终审结论 {verdict.verdict}",
-                           step="final_review_D", model=name,
-                           artifact="30-final-review-27b.md", verdict=verdict.verdict)
-        gitops.add_tag(worktree, task_id, "final-reviewed")
-        tasks.set_status(task_id, "done", "终审完成，任务结束")
-
     # ── prompts ──
     @staticmethod
-    def _prompt_exec(task: dict[str, Any]) -> str:
+    def _prompt_relay(task: dict[str, Any], role: str, upstream: str) -> str:
         storage = task["storage_dir"]
+        outs = {"A": "20-relay-A.md", "B": "21-relay-B.md",
+                "C": "22-relay-C.md", "D": "23-relay-D.md"}
         return (
-            f"用 write 工具写一个执行报告到文件：{storage}/20-execution.md\n"
-            f"内容为 Markdown 格式，描述任务《{task['title']}》（类型：{tasks.task_type_label(task['type'])}）"
-            f"的执行过程与结果。直接写入该文件，不要只在对话里回复。"
-        )
-
-    @staticmethod
-    def _prompt_review_B(task: dict[str, Any]) -> str:
-        storage = task["storage_dir"]
-        return (
-            f"你是审核模型 B。请审核执行报告 {storage}/20-execution.md"
-            f"（任务《{task['title']}》），用 write 工具把审核报告写入：\n"
-            f"  {storage}/21-review-qwen4.md\n"
-            f"报告末尾必须包含如下结构化判定 YAML：\n"
-            f"verdict: PASS|MINOR|MAJOR|REJECT\n"
-            f"divergence: none|minor|major\nblocking: true|false\n"
-            f"reasons: |\n  问题说明\nrequired_changes: |\n  改进项\n"
-        )
-
-    @staticmethod
-    def _prompt_revise_B(task: dict[str, Any]) -> str:
-        storage = task["storage_dir"]
-        return (
-            f"执行报告 {storage}/20-execution.md 审核发现问题。请就地改写该文件"
-            f"（用 write 工具覆盖），修正问题并保留改进。"
-        )
-
-    @staticmethod
-    def _prompt_review_C(task: dict[str, Any]) -> str:
-        storage = task["storage_dir"]
-        return (
-            f"你是复核模型 C。请复核执行报告 {storage}/20-execution.md"
-            f"（任务《{task['title']}》），用 write 工具把复核报告写入：\n"
-            f"  {storage}/22-review-inkling.md\n"
-            f"报告末尾必须包含如下结构化判定 YAML：\n"
-            f"verdict: PASS|MINOR|MAJOR|REJECT\n"
-            f"divergence: none|minor|major\nblocking: true|false\n"
-            f"reasons: |\n  问题说明\nrequired_changes: |\n  改进项\n"
+            f"你是接力赛第 {role} 棒。阅读上一棒交付物（任务书或上游产出），"
+            f"判断它是否已可作为最终交付物。\n\n"
+            f"===== 上游交付物 =====\n{upstream[:12000]}\n===== 结束 =====\n\n"
+            f"若认可（无阻塞问题）：用 write 工具把上游内容原样写入：{storage}/{outs[role]}"
+            f"，并在末尾写判定 YAML：verdict: PASS\nblocking: false\n。\n"
+            f"若不认可：基于上游版本改写、补全为你的版本，用 write 工具写入：{storage}/{outs[role]}"
+            f"，并在末尾写判定 YAML：verdict: REJECT\nblocking: true\nreasons: |\n  不认可的原因与改进。\n\n"
+            f"判定只用 PASS/MINOR（认可）或 MAJOR/REJECT（不认可）；D 棒不认可即终止任务。"
         )
 
     # ── 步骤 A：任务书（Ornith，直接返回正文，不写文件） ──

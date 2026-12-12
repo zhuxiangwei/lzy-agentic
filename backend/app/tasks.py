@@ -25,11 +25,11 @@ def task_type_label(task_type: str) -> str:
     return TASK_TYPES.get(task_type, task_type)
 
 
-# 流水线（pipelines §3/§5）：圆桌会议仅登记，当前不可选
+# 流水线（pipelines §4/§6）：圆桌会议仅登记，当前不可选
 PIPELINES = {"relay": "接力迭代", "race": "AB 赛马", "roundtable": "圆桌会议"}
 SELECTABLE_PIPELINES = ("relay", "race")
 
-# 任务类型默认流水线（pipelines §5.1）：只是默认值，创建时可改选
+# 任务类型默认流水线（pipelines §6.1）：只是默认值，创建时可改选
 DEFAULT_PIPELINE = {
     "requirement": "race",
     "research": "race",
@@ -52,10 +52,11 @@ def resolve_pipeline(task_type: str, pipeline: str | None) -> str:
         raise ValueError(f"未知流水线: {chosen}（可选 {', '.join(SELECTABLE_PIPELINES)}）")
     return chosen
 
-# 状态机（§7.1）。draft→taskbook_review→plan_dual→plan_merge→plan_confirm
-# →execution_A→review_B→(revise_B→review_C)→final_review_D→done/aborted
-STAGES = ["draft", "taskbook_review", "plan_dual", "plan_merge", "plan_confirm",
-          "execution_A", "review_B", "revise_B", "review_C", "final_review_D", "done"]
+# 状态机（§7.1）：任务书共用，之后按 pipeline 分叉，单任务单交付物
+# draft→taskbook_review→(relay_A→B→C→D | race_produce→merge→confirm)→done/aborted
+STAGES = ["draft", "taskbook_review",
+          "relay_A", "relay_B", "relay_C", "relay_D",
+          "race_produce", "race_merge", "race_confirm", "done"]
 
 
 def _now() -> str:
