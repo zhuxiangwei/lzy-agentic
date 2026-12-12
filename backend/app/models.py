@@ -13,6 +13,9 @@ from typing import Any
 
 from .config import settings
 
+# 底座切换总超时（秒）：qie_ai 命令等待与就绪轮询共用此值
+SWITCH_TIMEOUT = 300
+
 # provider 由全局网络设定决定（§2.1）：lan-llm 内网 / wan-llm 外网，默认内网
 def current_provider() -> str:
     net = settings.load_runtime().get("network", "lan-llm")
@@ -62,23 +65,23 @@ def ensure_base(base: str) -> None:
     unit = base.replace(" ", "-")
     if _target_ready(_base_status(), unit):
         return
-    # 切换耗时不固定（整机重启 + 服务加载），给足命令等待时间（≥60s）。
-    # 若命令仍超时，不立即判失败——以轮询"目标底座 active + 推理端口就绪"
-    # 为准；只有就绪检查也超时才算真正失败。
+    # 切换耗时不固定（整机重启 + 服务加载），命令等待与就绪轮询共用
+    # SWITCH_TIMEOUT（300s）。命令超时不立即判失败——以轮询"目标底座 active
+    # + 推理端口就绪"为准；只有就绪检查也超时才算真正失败。
     try:
         subprocess.run([_qie_ai(), *base.split()], capture_output=True,
-                       text=True, timeout=120)
+                       text=True, timeout=SWITCH_TIMEOUT)
     except subprocess.TimeoutExpired:
         pass  # 命令未返回，转由下面的就绪轮询判定
     except (subprocess.SubprocessError, OSError):
         pass  # 同上：以轮询结果为准
-    deadline = time.monotonic() + 180
+    deadline = time.monotonic() + SWITCH_TIMEOUT
     while time.monotonic() < deadline:
         time.sleep(2)
         data = _base_status()
         if _target_ready(data, unit):
             return
-    raise RuntimeError(f"底座 {base} 切换后 180 秒内未就绪")
+    raise RuntimeError(f"底座 {base} 切换后 {SWITCH_TIMEOUT} 秒内未就绪")
 
 
 def switch_model(role: str) -> dict[str, str]:
