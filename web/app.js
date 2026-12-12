@@ -8,7 +8,17 @@
     });
   };
 
-  var STAGES = ["任务书", "双方案", "方案融合", "方案复核", "执行 A", "审核 B", "复核 C", "终审 D", "完成"];
+  // 阶段条按流水线动态生成：relay 逐棒接力，race 隔离→融合→复核
+  var STAGE_BARS = {
+    relay: ["任务书", "A 棒", "B 棒", "C 棒", "D 棒", "完成"],
+    race: ["任务书", "A/B 产出", "C 融合", "A/B 复核", "完成"]
+  };
+  var STATUS_STAGE = {
+    draft: 0, taskbook_review: 0,
+    relay_A: 1, relay_B: 2, relay_C: 3, relay_D: 4,
+    race_produce: 1, race_merge: 2, race_confirm: 3,
+    done: 5, aborted: 0
+  };
   // 任务类型：机器用 id，人用 label（conventions §1.5）
   var TASK_TYPES = [
     { id: "requirement", label: "需求分析", desc: "澄清目标、边界与验收口径" },
@@ -268,17 +278,12 @@
   // 直接用后端状态值（draft/taskbook_review/.../done/aborted）决定样式与中文
   var STATUS_UI = {
     draft: ["badge-draft", "草稿"], taskbook_review: ["badge-wait", "任务书确认"],
-    plan_dual: ["badge-running", "双方案"], plan_merge: ["badge-running", "方案融合"],
-    plan_confirm: ["badge-running", "方案复核"], execution_A: ["badge-running", "执行 A"],
-    review_B: ["badge-running", "审核 B"], revise_B: ["badge-running", "修正 B"],
-    review_C: ["badge-running", "复核 C"], final_review_D: ["badge-running", "终审 D"],
+    relay_A: ["badge-running", "A 棒"], relay_B: ["badge-running", "B 棒"],
+    relay_C: ["badge-running", "C 棒"], relay_D: ["badge-running", "D 棒"],
+    race_produce: ["badge-running", "A/B 产出"], race_merge: ["badge-running", "C 融合"],
+    race_confirm: ["badge-running", "A/B 复核"],
     done: ["badge-done", "已完成"], aborted: ["badge-aborted", "已终止"]
   };
-  var STATUS_STAGE = {
-    draft: 0, taskbook_review: 0, plan_dual: 1, plan_merge: 2, plan_confirm: 3,
-    execution_A: 4, review_B: 5, revise_B: 5, review_C: 6, final_review_D: 7, done: 8, aborted: 0
-  };
-
   function pad2(n) { return String(n).padStart(2, "0"); }
 
   function badge(status) {    var b = STATUS_UI[status] || ["badge-draft", status || "—"];
@@ -325,8 +330,8 @@
       '<button class="btn btn-primary" data-action="new-task">＋ 新建任务</button></div></div>';
 
     // 统计卡片：从真实任务数据计算（§2 任务列表概览）
-    var RUNNING = ["plan_dual", "plan_merge", "plan_confirm", "execution_A",
-                   "review_B", "revise_B", "review_C", "final_review_D"];
+    var RUNNING = ["relay_A", "relay_B", "relay_C", "relay_D",
+                   "race_produce", "race_merge", "race_confirm"];
     var WAITING = ["taskbook_review"];
     var running = tasks.filter(function (t) { return RUNNING.indexOf(t.status) >= 0; });
     var waiting = tasks.filter(function (t) { return WAITING.indexOf(t.status) >= 0; });
@@ -376,10 +381,12 @@
       "</div></div></div>";
 
     var stageIdx = STATUS_STAGE[t.status] || 0;
-    h += '<div class="panel pipeline"><div style="width:100%"><div class="panel-head" style="border:0;padding:0 0 14px"><h3>任务进展</h3>' +
-      '<span class="panel-note">' + esc(STAGES[Math.min(stageIdx, STAGES.length - 1)]) + " · " + esc(t.status) + "</span></div>";
+    var bar = STAGE_BARS[t.pipeline] || STAGE_BARS.relay;
+    h += '<div class="panel pipeline"><div style="width:100%"><div class="panel-head" style="border:0;padding:0 0 14px"><h3>任务进展 · ' +
+      esc(pipelineLabel(t.pipeline)) + '</h3>' +
+      '<span class="panel-note">' + esc(bar[Math.min(stageIdx, bar.length - 1)]) + " · " + esc(t.status) + "</span></div>";
     h += '<div class="stage-track">';
-    STAGES.forEach(function (name, i) {
+    bar.forEach(function (name, i) {
       var done = i < stageIdx || (t.status === "done" && i === stageIdx);
       var cls = done ? "is-done" : (i === stageIdx && t.status !== "done" && t.status !== "aborted" ? "is-active" : "");
       h += '<div class="stage ' + cls + '"><div class="stage-dot">' + (done ? "✓" : i + 1) + '</div><div class="stage-name">' + esc(name) + "</div></div>";
@@ -645,7 +652,7 @@
           '<div class="inline-note"><span>i</span><span>目标模块：<b>' + esc((MODULES.find(function (m) { return m.id === w.module; }) || {}).label || "未选择") +
           "</b>；无需选择项目文件夹。</span></div>";
       } else {
-      h += '<p class="wizard-desc">必须选择项目文件夹作为工作目录。第一个为主工作目录，其余只读参考；本步即建立 worktree 分支。</p>' +
+      h += '<p class="wizard-desc">必须选择项目文件夹作为工作目录。第一个为主工作目录，其余只读参考；提交任务时才建立 worktree 分支。</p>' +
         '<div class="explorer"><div class="explorer-tree">';
       FS_WHITELIST.forEach(function (p) {
         h += '<div class="is-child fs-quick" data-action="fs-goto" data-path="' + esc(p) + '">' + esc(p) + "</div>";
@@ -696,9 +703,9 @@
         h += '<li><span class="att-kind">' + esc(a.kind) + '</span><span class="att-name">' + esc(a.value) +
           '</span><button class="btn btn-sm btn-ghost" data-action="wiz-remove-attach" data-index="' + i + '">移除</button></li>';
       });
-      h += "</ul><div class=\"field-hint\">本地文件记 Linux 绝对路径；URL 按需下载到后端缓存并记录来源，失败转人工。</div></div>";
+      h += "</ul><div class=\"field-hint\">本地文件记 Linux 绝对路径；URL 原样登记进附件清单，后端不下载正文。</div></div>";
     } else {
-      h += '<p class="wizard-desc">提交后由流水线步骤 A 的 Ornith 生成任务书，本步不生成任务书。</p>' +
+      h += '<p class="wizard-desc">提交后由 Ornith 从提示词与附件整理任务书（所有流水线共用），确认后按所选流水线跑一条链。</p>' +
         '<dl class="summary-grid"><dt>任务类型</dt><dd>' + esc((TASK_TYPES.find(function (x) { return x.id === w.type; }) || {}).label || "未选择") + "</dd>" +
         "<dt>流水线</dt><dd>" + esc(pipelineLabel(w.pipeline)) + "</dd>" +
         "<dt>目标模块</dt><dd>" + esc(w.type === "evolve" ? ((MODULES.find(function (m) { return m.id === w.module; }) || {}).label || "未选择") : "—") + "</dd>" +
