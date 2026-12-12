@@ -9,13 +9,14 @@
   };
 
   var STAGES = ["任务书", "双方案", "方案融合", "方案复核", "执行 A", "审核 B", "复核 C", "终审 D", "完成"];
+  // 任务类型：id 即全名，不做简写/全名双轨（双轨会导致提交值与后端校验不一致）
   var TASK_TYPES = [
-    { id: "需求", name: "需求分析", desc: "澄清目标、边界与验收口径" },
-    { id: "调研", name: "方案调研", desc: "比较路径，输出选型建议" },
-    { id: "运维", name: "系统运维", desc: "变更、检查与回滚预案" },
-    { id: "开发", name: "代码编写", desc: "在 worktree 内实现与提交" },
-    { id: "测试", name: "项目测试", desc: "用例、执行与缺陷记录" },
-    { id: "审核", name: "资料审核", desc: "材料核对与结论归档" }
+    { id: "需求分析", desc: "澄清目标、边界与验收口径" },
+    { id: "方案调研", desc: "比较路径，输出选型建议" },
+    { id: "系统运维", desc: "变更、检查与回滚预案" },
+    { id: "代码编写", desc: "在 worktree 内实现与提交" },
+    { id: "项目测试", desc: "用例、执行与缺陷记录" },
+    { id: "资料审核", desc: "材料核对与结论归档" }
   ];
 
   // ── 后端 API 客户端 ─────────────────────────────────────────
@@ -649,7 +650,7 @@
       h += '<p class="wizard-desc">选择一种任务类型，后续流水线与产物对全部类型一致。</p><div class="option-grid">';
       TASK_TYPES.forEach(function (t) {
         h += '<button class="option-card' + (w.type === t.id ? " is-selected" : "") + '" data-action="wiz-type" data-type="' + esc(t.id) + '">' +
-          '<div class="opt-title">' + esc(t.name) + '</div><div class="opt-desc">' + esc(t.desc) + "</div></button>";
+          '<div class="opt-title">' + esc(t.id) + '</div><div class="opt-desc">' + esc(t.desc) + "</div></button>";
       });
       h += "</div>";
     } else if (w.step === 2) {
@@ -706,7 +707,7 @@
       h += "</ul><div class=\"field-hint\">本地文件记 Linux 绝对路径；URL 按需下载到后端缓存并记录来源，失败转人工。</div></div>";
     } else {
       h += '<p class="wizard-desc">提交后由流水线步骤 A 的 Ornith 生成任务书，本步不生成任务书。</p>' +
-        '<dl class="summary-grid"><dt>任务类型</dt><dd>' + esc((TASK_TYPES.find(function (x) { return x.id === w.type; }) || {}).name || "未选择") + "</dd>" +
+        '<dl class="summary-grid"><dt>任务类型</dt><dd>' + esc((TASK_TYPES.find(function (x) { return x.id === w.type; }) || {}).id || "未选择") + "</dd>" +
         "<dt>主工作目录</dt><dd><code>" + esc(w.dirs[0] || "未选择") + "</code></dd>" +
         "<dt>参考目录</dt><dd>" + esc(w.dirs.slice(1).join("、") || "无") + "</dd>" +
         "<dt>worktree 分支</dt><dd><code>" + esc(w.dirs[0] ? "lzy/t-" + Date.now().toString(36).slice(-6) : "—") + "</code></dd>" +
@@ -739,7 +740,7 @@
       });
       var payload = {
         title: w.text.trim().slice(0, 28) + (w.text.trim().length > 28 ? "…" : ""),
-        type: (TASK_TYPES.find(function (x) { return x.id === w.type; }) || {}).name || w.type,
+        type: w.type,
         cwd: w.dirs[0],
         ref_dirs: w.dirs.slice(1),
         settings_note: w.settings || "",

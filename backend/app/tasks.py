@@ -9,7 +9,8 @@ from typing import Any
 from .db import row_to_dict, tx
 from .events import hub
 
-TASK_TYPES = {"需求", "调研", "运维", "开发", "测试", "审核"}
+# 任务类型：全名为唯一标识，不做简写/全名双轨
+TASK_TYPES = {"需求分析", "方案调研", "系统运维", "代码编写", "项目测试", "资料审核"}
 
 # 状态机（§7.1）。draft→taskbook_review→plan_dual→plan_merge→plan_confirm
 # →execution_A→review_B→(revise_B→review_C)→final_review_D→done/aborted
