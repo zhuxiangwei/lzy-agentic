@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS task (
     id           TEXT PRIMARY KEY,
     title        TEXT NOT NULL,
     type         TEXT NOT NULL,
+    module       TEXT,
     cwd          TEXT NOT NULL,
     ref_dirs     TEXT NOT NULL DEFAULT '',
     worktree_path TEXT,
@@ -158,6 +159,10 @@ def init_db() -> None:
     step_cols = {row[1] for row in conn.execute("PRAGMA table_info(step)")}
     if "session_id" not in step_cols:
         conn.execute("ALTER TABLE step ADD COLUMN session_id TEXT")
+    # task 补 module（evolve 任务的模块归属）
+    task_cols = {row[1] for row in conn.execute("PRAGMA table_info(task)")}
+    if "module" not in task_cols:
+        conn.execute("ALTER TABLE task ADD COLUMN module TEXT")
     conn.commit()
 
 

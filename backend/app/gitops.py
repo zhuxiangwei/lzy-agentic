@@ -17,6 +17,16 @@ class GitError(RuntimeError):
     """git 命令失败。"""
 
 
+MODULES = {"archive", "toolbox", "automation", "vault"}
+
+
+def module_repo(module: str) -> Path:
+    """返回平台模块本地 git 仓库根目录。"""
+    if module not in MODULES:
+        raise ValueError(f"未知模块: {module}")
+    return settings.modules_root / module
+
+
 def _run(args: list[str], cwd: Path | str) -> str:
     r = subprocess.run(["git", *args], cwd=str(cwd), capture_output=True, text=True)
     if r.returncode != 0:
@@ -200,6 +210,38 @@ def archive_task(info: WorktreeInfo, project_root: str | Path) -> dict:
             result["error"] = f"推送失败（痕迹仍留本地分支/tag）：{exc}"
 
     # 5) 释放：删本地 worktree 与任务分支
+    _run(["worktree", "remove", "--force", str(info.worktree)], project_root)
+    _run(["branch", "-D", info.branch], project_root)
+    result["released"] = True
+    return result
+
+
+def archive_evolve_task(info: WorktreeInfo, project_root: str | Path) -> dict[str, Any]:
+    """平台模块任务归档：合并 worktree 即发布，无远端推送。"""
+    import shutil
+
+    project_root = Path(project_root).resolve()
+    result = {"published": False, "cleaned": False, "released": False, "error": ""}
+
+    work_files = info.worktree / ".lzy-agentic"
+    if work_files.exists():
+        shutil.rmtree(work_files)
+        _run(["add", "-A"], info.worktree)
+        try:
+            _run(["commit", "-m", f"archive: {info.task_id}（删任务产物）"], info.worktree)
+        except GitError:
+            pass
+    result["cleaned"] = True
+
+    _require_branch(project_root, info.base_branch)
+    _run(["merge", "--squash", info.branch], project_root)
+    try:
+        _run(["commit", "-m", f"evolve: {info.task_id}（发布）"], project_root)
+    except GitError as exc:
+        if "nothing to commit" not in str(exc):
+            raise
+    result["published"] = True
+
     _run(["worktree", "remove", "--force", str(info.worktree)], project_root)
     _run(["branch", "-D", info.branch], project_root)
     result["released"] = True

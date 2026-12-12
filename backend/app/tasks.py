@@ -9,8 +9,20 @@ from typing import Any
 from .db import row_to_dict, tx
 from .events import hub
 
-# 任务类型：全名为唯一标识，不做简写/全名双轨
-TASK_TYPES = {"需求分析", "方案调研", "系统运维", "代码编写", "项目测试", "资料审核"}
+# 任务类型：机器用英文 id，人用中文 label（conventions §1.5）
+TASK_TYPES = {
+    "requirement": "需求分析",
+    "research": "方案调研",
+    "ops": "系统运维",
+    "coding": "代码编写",
+    "test": "项目测试",
+    "review": "资料审核",
+    "evolve": "自我进化",
+}
+
+
+def task_type_label(task_type: str) -> str:
+    return TASK_TYPES.get(task_type, task_type)
 
 # 状态机（§7.1）。draft→taskbook_review→plan_dual→plan_merge→plan_confirm
 # →execution_A→review_B→(revise_B→review_C)→final_review_D→done/aborted
@@ -109,15 +121,21 @@ def create_task(title: str, task_type: str, cwd: str,
                 ref_dirs: list[str] | None = None,
                 settings_note: str = "",
                 attachments: list[dict[str, Any]] | None = None,
-                network: str = "lan",
-                request_text: str = "") -> dict[str, Any]:
+                network: str = "lan-llm",
+                request_text: str = "",
+                module: str | None = None) -> dict[str, Any]:
     from pathlib import Path
 
     from . import gitops  # 局部导入，避免与顶层 db/events 模块的加载顺序耦合
 
     if task_type not in TASK_TYPES:
         raise ValueError(f"未知任务类型: {task_type}")
-    if not cwd:
+    if task_type == "evolve":
+        if module not in gitops.MODULES:
+            raise ValueError(f"evolve 任务必须指定有效模块: {module}")
+        cwd = str(gitops.module_repo(module))
+        Path(cwd).mkdir(parents=True, exist_ok=True)
+    elif not cwd:
         raise ValueError("工作目录必填")
     tid = _uid("t")
     ts = _now()
@@ -134,6 +152,7 @@ def create_task(title: str, task_type: str, cwd: str,
         "task_id": tid,
         "title": title,
         "task_type": task_type,
+        "module": module,
         "cwd": str(Path(cwd).resolve()),
         "ref_dirs": refs,
         "worktree": str(info.worktree),
@@ -173,10 +192,10 @@ def create_task(title: str, task_type: str, cwd: str,
 
     with tx() as conn:
         conn.execute(
-            """INSERT INTO task(id,title,type,cwd,ref_dirs,worktree_path,base_branch,
+            """INSERT INTO task(id,title,type,module,cwd,ref_dirs,worktree_path,base_branch,
                                  storage_dir,status,created_at,updated_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
-            (tid, title, task_type, cwd,
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (tid, title, task_type, module, cwd,
              json.dumps(refs, ensure_ascii=False),
              str(info.worktree), info.base_branch,
              str(info.storage_dir), "draft", ts, ts),
@@ -290,6 +309,14 @@ def archive_task(task_id: str) -> dict[str, Any]:
         base_branch=task["base_branch"] or "master",
         created_at=task["created_at"],
     )
+    if task["type"] == "evolve":
+        result = gitops.archive_evolve_task(info, task["cwd"])
+        record_event(
+            task_id, "info",
+            f"模块发布完成：发布 {result['published']}，释放 {result['released']}",
+        )
+        return result
+
     result = gitops.archive_task(info, task["cwd"])
     record_event(
         task_id, "info",

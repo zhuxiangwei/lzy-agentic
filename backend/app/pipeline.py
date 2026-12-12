@@ -632,7 +632,7 @@ class PipelineWorker:
         storage = task["storage_dir"]
         return (
             f"用 write 工具写一个执行报告到文件：{storage}/20-execution.md\n"
-            f"内容为 Markdown 格式，描述任务《{task['title']}》（类型：{task['type']}）"
+            f"内容为 Markdown 格式，描述任务《{task['title']}》（类型：{tasks.task_type_label(task['type'])}）"
             f"的执行过程与结果。直接写入该文件，不要只在对话里回复。"
         )
 
@@ -700,7 +700,7 @@ class PipelineWorker:
         parts = [
             "你是任务书生成模型。请为以下任务撰写一份结构化任务书（Markdown）。\n",
             f"任务标题：{task['title']}",
-            f"任务类型：{task['type']}",
+            f"任务类型：{tasks.task_type_label(task['type'])}",
             f"工作目录：{task['cwd']}",
             f"参考目录：{refs}\n",
         ]
@@ -720,7 +720,7 @@ class PipelineWorker:
     def _prompt_taskbook_review(task: dict[str, Any], book: str) -> str:
         return (
             f"你是任务书审核模型。审核下列任务书是否完整、可执行、无矛盾。\n"
-            f"任务类型：{task['type']}；工作目录：{task['cwd']}。\n\n"
+            f"任务类型：{tasks.task_type_label(task['type'])}；工作目录：{task['cwd']}。\n\n"
             f"===== 待审核任务书 =====\n{book}\n===== 任务书结束 =====\n\n"
             f"若发现阻塞问题，写清缺什么、需要用户补充什么信息。\n"
             f"回答末尾必须包含结构化判定 YAML：\n"

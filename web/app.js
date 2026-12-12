@@ -9,15 +9,26 @@
   };
 
   var STAGES = ["任务书", "双方案", "方案融合", "方案复核", "执行 A", "审核 B", "复核 C", "终审 D", "完成"];
-  // 任务类型：id 即全名，不做简写/全名双轨（双轨会导致提交值与后端校验不一致）
+  // 任务类型：机器用 id，人用 label（conventions §1.5）
   var TASK_TYPES = [
-    { id: "需求分析", desc: "澄清目标、边界与验收口径" },
-    { id: "方案调研", desc: "比较路径，输出选型建议" },
-    { id: "系统运维", desc: "变更、检查与回滚预案" },
-    { id: "代码编写", desc: "在 worktree 内实现与提交" },
-    { id: "项目测试", desc: "用例、执行与缺陷记录" },
-    { id: "资料审核", desc: "材料核对与结论归档" }
+    { id: "requirement", label: "需求分析", desc: "澄清目标、边界与验收口径" },
+    { id: "research", label: "方案调研", desc: "比较路径，输出选型建议" },
+    { id: "ops", label: "系统运维", desc: "变更、检查与回滚预案" },
+    { id: "coding", label: "代码编写", desc: "在 worktree 内实现与提交" },
+    { id: "test", label: "项目测试", desc: "用例、执行与缺陷记录" },
+    { id: "review", label: "资料审核", desc: "材料核对与结论归档" },
+    { id: "evolve", label: "自我进化", desc: "改造并发布平台四个模块页面" }
   ];
+  var MODULES = [
+    { id: "archive", label: "档案库" },
+    { id: "toolbox", label: "工具箱" },
+    { id: "automation", label: "自动化" },
+    { id: "vault", label: "保险柜" }
+  ];
+  var typeLabel = function (id) {
+    var t = TASK_TYPES.find(function (x) { return x.id === id; });
+    return t ? t.label : id;
+  };
 
   // ── 后端 API 客户端 ─────────────────────────────────────────
   // token 从 URL ?token= 取，后续所有请求带上；WS 同参。
@@ -230,7 +241,7 @@
     search: "",
     stateFilter: "all",
     sort: "name",
-    wizard: { step: 1, type: null, dirs: [], settings: "", text: "", attachments: [] },
+    wizard: { step: 1, type: null, module: null, dirs: [], settings: "", text: "", attachments: [] },
     qSelected: -1,
     qCustom: "",
     urlDraft: "",
@@ -329,7 +340,7 @@
       '<table class="task-table"><thead><tr><th>任务</th><th>类型</th><th>流水线</th><th>状态</th><th>创建时间</th><th>更新时间</th><th></th></tr></thead><tbody>';
     tasks.forEach(function (t) {
       h += '<tr><td><div><div class="task-title">' + esc(t.title) + '</div><div class="task-id">' + esc(t.id) + " · " + esc(t.branch || ("lzy/" + t.id)) + "</div></div></td>" +
-        "<td><span class=\"task-type\">" + esc(t.type) + "</span></td>" +
+        "<td><span class=\"task-type\">" + esc(typeLabel(t.type)) + "</span></td>" +
         "<td>" + stageStrip(STATUS_STAGE[t.status] || 0, t.status) + "</td>" +
         "<td>" + badge(t.status) + "</td>" +
         '<td class="task-time">' + esc((t.created_at || "").slice(5, 16).replace("T", " ") || "—") + "</td>" +
@@ -345,7 +356,7 @@
       '<button class="btn btn-ghost btn-sm" data-action="back-tasks">← 返回任务列表</button>' +
       '<span class="eyebrow" style="margin-top:14px">TASK / ' + esc(t.id) + "</span>" +
       '<h1 class="page-title">' + esc(t.title) + "</h1>" +
-      '<div class="detail-meta"><span>' + badge(t.status) + "</span><span>类型 " + esc(t.type) + "</span>" +
+      '<div class="detail-meta"><span>' + badge(t.status) + "</span><span>类型 " + esc(typeLabel(t.type)) + "</span>" +
       "<span>cwd <code>" + esc(t.cwd) + "</code></span><span>branch <code>" + esc(t.branch || "—") + "</code></span>" +
       "<span>基于 <code>" + esc(t.base_branch || "—") + "</code></span></div></div>" +
       '<div class="head-actions">' +
@@ -647,13 +658,26 @@
     h += "</div><div class=\"wizard-main\"><h3>" + esc(names[w.step - 1]) + "</h3>";
 
     if (w.step === 1) {
-      h += '<p class="wizard-desc">选择一种任务类型，后续流水线与产物对全部类型一致。</p><div class="option-grid">';
+      h += '<p class="wizard-desc">选择一种任务类型，默认值按类型带出流水线，可在同一步改选。</p><div class="option-grid">';
       TASK_TYPES.forEach(function (t) {
         h += '<button class="option-card' + (w.type === t.id ? " is-selected" : "") + '" data-action="wiz-type" data-type="' + esc(t.id) + '">' +
-          '<div class="opt-title">' + esc(t.id) + '</div><div class="opt-desc">' + esc(t.desc) + "</div></button>";
+          '<div class="opt-title">' + esc(t.label) + '</div><div class="opt-desc">' + esc(t.desc) + "</div></button>";
       });
       h += "</div>";
+      if (w.type === "evolve") {
+        h += '<div class="field" style="margin-top:14px"><span class="field-label">目标模块</span><div class="segmented">';
+        MODULES.forEach(function (m) {
+          h += '<button class="btn btn-sm' + (w.module === m.id ? " btn-primary" : "") +
+            '" data-action="wiz-module" data-module="' + esc(m.id) + '">' + esc(m.label) + "</button>";
+        });
+        h += "</div><div class=\"field-hint\">工作目录与发布仓库由模块自动确定，下一步无需选目录。</div></div>";
+      }
     } else if (w.step === 2) {
+      if (w.type === "evolve") {
+        h += '<p class="wizard-desc">平台模块任务的工作目录自动指向所选模块的本地 git 仓库；归档合并即发布。</p>' +
+          '<div class="inline-note"><span>i</span><span>目标模块：<b>' + esc((MODULES.find(function (m) { return m.id === w.module; }) || {}).label || "未选择") +
+          "</b>；无需选择项目文件夹。</span></div>";
+      } else {
       h += '<p class="wizard-desc">必须选择项目文件夹作为工作目录。第一个为主工作目录，其余只读参考；本步即建立 worktree 分支。</p>' +
         '<div class="explorer"><div class="explorer-tree">';
       FS_WHITELIST.forEach(function (p) {
@@ -685,6 +709,7 @@
       });
       h += "</div></div></div>" +
         '<div class="inline-note" style="margin-top:12px"><span>!</span><span><b>无远端仓库时</b>会显示风险提示：痕迹仅本地保存，不阻断流程。主目录非 git 仓库时自动 git init。</span></div>';
+      }
     } else if (w.step === 3) {
       h += '<p class="wizard-desc">这里只补充 opencode 的额外设定，不覆盖全局设定。</p>' +
         '<div class="field"><label for="wiz-settings">补充设定</label>' +
@@ -707,8 +732,9 @@
       h += "</ul><div class=\"field-hint\">本地文件记 Linux 绝对路径；URL 按需下载到后端缓存并记录来源，失败转人工。</div></div>";
     } else {
       h += '<p class="wizard-desc">提交后由流水线步骤 A 的 Ornith 生成任务书，本步不生成任务书。</p>' +
-        '<dl class="summary-grid"><dt>任务类型</dt><dd>' + esc((TASK_TYPES.find(function (x) { return x.id === w.type; }) || {}).id || "未选择") + "</dd>" +
-        "<dt>主工作目录</dt><dd><code>" + esc(w.dirs[0] || "未选择") + "</code></dd>" +
+        '<dl class="summary-grid"><dt>任务类型</dt><dd>' + esc((TASK_TYPES.find(function (x) { return x.id === w.type; }) || {}).label || "未选择") + "</dd>" +
+        "<dt>目标模块</dt><dd>" + esc(w.type === "evolve" ? ((MODULES.find(function (m) { return m.id === w.module; }) || {}).label || "未选择") : "—") + "</dd>" +
+        "<dt>主工作目录</dt><dd><code>" + esc(w.type === "evolve" ? "模块仓库自动确定" : (w.dirs[0] || "未选择")) + "</code></dd>" +
         "<dt>参考目录</dt><dd>" + esc(w.dirs.slice(1).join("、") || "无") + "</dd>" +
         "<dt>worktree 分支</dt><dd><code>" + esc(w.dirs[0] ? "lzy/t-" + Date.now().toString(36).slice(-6) : "—") + "</code></dd>" +
         "<dt>附件</dt><dd>" + w.attachments.length + " 项</dd></dl>" +
@@ -731,7 +757,8 @@
   function wizardNext() {
     var w = state.wizard;
     if (w.step === 1 && !w.type) return wizardError("请先选择任务类型");
-    if (w.step === 2 && !w.dirs.length) return wizardError("必须选择至少一个项目文件夹作为工作目录");
+    if (w.step === 1 && w.type === "evolve" && !w.module) return wizardError("请选择目标模块");
+    if (w.step === 2 && w.type !== "evolve" && !w.dirs.length) return wizardError("必须选择至少一个项目文件夹作为工作目录");
     if (w.step === 4 && !w.text.trim()) return wizardError("请填写任务内容");
     if (w.step === 5) {
       // 附件登记（本地路径/URL 只登记），需求正文单列
@@ -741,7 +768,8 @@
       var payload = {
         title: w.text.trim().slice(0, 28) + (w.text.trim().length > 28 ? "…" : ""),
         type: w.type,
-        cwd: w.dirs[0],
+        module: w.type === "evolve" ? w.module : null,
+        cwd: w.type === "evolve" ? "" : w.dirs[0],
         ref_dirs: w.dirs.slice(1),
         settings_note: w.settings || "",
         attachments: atts,
@@ -1175,7 +1203,12 @@
           toast("已拒绝提问", "warn");
         }
         break;
-      case "wiz-type": state.wizard.type = el.dataset.type; renderWizard(); break;
+      case "wiz-type":
+        state.wizard.type = el.dataset.type;
+        if (state.wizard.type !== "evolve") state.wizard.module = null;
+        renderWizard();
+        break;
+      case "wiz-module": state.wizard.module = el.dataset.module; renderWizard(); break;
       case "wiz-pick-dir":
         var p = el.dataset.path, ix = state.wizard.dirs.indexOf(p);
         if (ix >= 0) state.wizard.dirs.splice(ix, 1); else state.wizard.dirs.push(p);
