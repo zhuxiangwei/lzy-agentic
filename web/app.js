@@ -476,16 +476,233 @@
       '<button class="btn" disabled>新增规则（规划中）</button></div></div>';
   }
 
+  // ── 档案库（§5）：宏观星座网 + 微观目录树 ────────────────────
+  var arch = { sources: [], links: [], loading: false, activeSource: null,
+               tree: null, treeLoading: false, graph: null, err: "" };
+
+  function cssVar(name, fallback) {
+    var v = getComputedStyle(document.documentElement).getPropertyValue(name);
+    return (v && v.trim()) || fallback || "";
+  }
+
+  function loadArchive() {
+    arch.loading = true;
+    renderApp();
+    return API.fetch("/api/archive/graph").then(function (d) {
+      arch.sources = d.nodes || [];
+      arch.links = d.links || [];
+      arch.loading = false;
+      arch.err = "";
+      renderApp();
+    }).catch(function (e) {
+      arch.loading = false;
+      arch.err = "读取档案库失败：" + e.message;
+      renderApp();
+    });
+  }
+
   function renderArchive() {
-    return '<div class="page-head"><div><span class="eyebrow">ARCHIVE / PLANNED</span>' +
-      '<h1 class="page-title">档案库</h1><p class="page-sub">导入目录后以树状展示，节点仅标注是否已修改</p></div></div>' +
-      '<div class="panel vault-wrap"><div class="vault-copy" style="padding:26px">' +
-      '<span class="eyebrow">ROADMAP</span><h2>还没有导入任何目录</h2>' +
-      '<p>档案库初始为空。导入目录后，将以树状结构展示其内容；有未提交改动的节点只打「已修改」标记，' +
-      '其余不作任何修饰。档案库只读——不拉取、不提交、不推送、不查看 diff。</p>' +
-      '<ul><li>用户手动导入目录，可导入多个</li><li>节点仅标注修改状态，不改色不加图标</li>' +
-      '<li>需要时手动刷新状态，不做常驻监听</li></ul>' +
-      '<button class="btn" disabled>导入目录（规划中）</button></div></div>';
+    var h = '<div class="page-head"><div><span class="eyebrow">ARCHIVE / CONSTELLATION</span>' +
+      '<h1 class="page-title">档案库</h1><p class="page-sub">导入仓库后成星图：星点大小示规模，橙色脉冲示有未提交改动</p></div>' +
+      '<div class="head-actions"><button class="btn btn-sm" data-action="arch-refresh">刷新状态</button>' +
+      '<button class="btn btn-primary btn-sm" data-action="arch-import">导入目录</button></div></div>';
+
+    if (arch.err) {
+      h += '<div class="panel"><div class="inline-note"><span>!</span><span>' + esc(arch.err) + "</span></div></div>";
+      return h;
+    }
+    if (arch.loading) {
+      h += '<div class="panel"><div class="fs-row"><span class="fs-meta"><span class="spin"></span> 正在读取仓库与关联…</span></div></div>';
+      return h;
+    }
+    if (!arch.sources.length) {
+      h += '<div class="panel vault-wrap"><div class="vault-copy" style="padding:26px">' +
+        '<span class="eyebrow">EMPTY</span><h2>还没有导入任何仓库</h2>' +
+        '<p>导入本机的仓库目录后，它们会成为星图上的星。彼此有共同 Git 服务或同一账号时自动连成星座。' +
+        '档案库纯只读——不拉取、不提交、不推送、不查看 diff。</p>' +
+        '<ul><li>可导入多个仓库，形成宏观地图</li><li>星点仅用橙色脉冲表示有未提交改动</li>' +
+        '<li>点星进入该仓库的目录树</li></ul>' +
+        '<button class="btn btn-primary" data-action="arch-import">导入目录</button></div></div>';
+      return h;
+    }
+
+    h += '<div class="arch-grid"><div class="panel arch-graph-wrap">' +
+      '<div class="panel-head"><h3>仓库星座</h3><span class="panel-note">' + arch.sources.length +
+      " 个仓库 · " + arch.links.length + ' 条关联</span></div>' +
+      '<div id="archive-graph" class="arch-graph"></div>' +
+      '<div class="arch-legend"><span><i class="lg-dot"></i>仓库（大小=规模）</span>' +
+      '<span><i class="lg-dot lg-mod"></i>有未提交改动</span>' +
+      '<span><i class="lg-line"></i>强关联</span><span><i class="lg-line lg-med"></i>同一服务</span></div></div>';
+
+    h += '<div class="panel arch-side"><div class="panel-head"><h3>仓库列表</h3>' +
+      '<span class="panel-note">点击进目录树</span></div><ul class="arch-list">';
+    arch.sources.forEach(function (s) {
+      h += '<li class="arch-item' + (arch.activeSource === s.id ? " is-active" : "") +
+        '" data-action="arch-open" data-id="' + esc(s.id) + '">' +
+        '<span class="arch-name">' + esc(s.name) + (s.modified ? '<i class="mod-dot"></i>' : "") + "</span>" +
+        '<span class="arch-meta">' + (s.file_count || 0) + " 文件 · " + esc(s.remote_host || "本地") +
+        '</span><button class="arch-del" data-action="arch-remove" data-id="' + esc(s.id) + '" aria-label="移除">×</button></li>';
+    });
+    h += "</ul></div></div>";
+
+    if (arch.activeSource) {
+      h += renderArchiveTree();
+    }
+    return h;
+  }
+
+  function renderArchiveTree() {
+    var src = null;
+    for (var i = 0; i < arch.sources.length; i++) {
+      if (arch.sources[i].id === arch.activeSource) src = arch.sources[i];
+    }
+    var h = '<div class="panel arch-tree-panel"><div class="panel-head"><h3>' +
+      esc(src ? src.name : "目录树") + ' · 目录</h3><span class="panel-note">' +
+      (src ? esc(src.path) : "") + "</span></div>";
+    if (arch.treeLoading || !arch.tree) {
+      h += '<div class="fs-row"><span class="fs-meta"><span class="spin"></span> 扫描中…</span></div></div>';
+      return h;
+    }
+    if (arch.tree.error) {
+      h += '<div class="inline-note"><span>!</span><span>' + esc(arch.tree.error) + "</span></div></div>";
+      return h;
+    }
+    h += '<div class="arch-tree">' + treeNodes(arch.tree.tree || [], 0) + "</div></div>";
+    return h;
+  }
+
+  function treeNodes(nodes, depth) {
+    if (!nodes.length) return '<div class="tree-empty">空目录</div>';
+    var h = "";
+    nodes.forEach(function (n) {
+      var isDir = n.kind === "dir";
+      h += '<div class="tree-row' + (n.modified ? " is-mod" : "") + '" style="padding-left:' +
+        (depth * 16 + 6) + 'px" data-kind="' + esc(n.kind) + '" data-path="' + esc(n.path) + '">' +
+        '<span class="tree-icon">' + (isDir ? "▸" : "·") + "</span>" +
+        '<span class="tree-name">' + esc(n.name) + "</span>" +
+        (n.modified ? '<span class="tree-mod">已修改</span>' : "") +
+        "</div>";
+      if (isDir && n.children && n.children.length) h += treeNodes(n.children, depth + 1);
+    });
+    return h;
+  }
+
+  function mountArchiveGraph() {
+    var host = document.getElementById("archive-graph");
+    if (!host || typeof ForceGraph === "undefined" || !arch.sources.length) return;
+    if (arch.graph) { try { arch.graph._destructor(); } catch (e) {} arch.graph = null; }
+    var cyan = cssVar("--cyan", "#6fd8ea");
+    var amber = cssVar("--amber", "#ffcf7a");
+    var dim = cssVar("--dim", "#7d8b9c");
+    var line = cssVar("--line", "#2a3442");
+    var sizeMax = 1;
+    arch.sources.forEach(function (s) { if ((s.file_count || 0) > sizeMax) sizeMax = s.file_count; });
+
+    function radius(n) {
+      var f = (n.file_count || 0) / sizeMax;
+      return 5 + Math.sqrt(f) * 9;
+    }
+    // 布局：按 Git 服务分簇，簇内围成小圈——保证全部可见、簇间分离（像星座）
+    var groups = {};
+    arch.sources.forEach(function (s) {
+      var k = s.remote_host || "local";
+      (groups[k] = groups[k] || []).push(s);
+    });
+    var keys = Object.keys(groups);
+    // 仿真坐标以 0,0 为中心（不是画布像素），簇沿 x 轴等距排开
+    var spacing = 170;
+    var nodes = [];
+    keys.forEach(function (k, gi) {
+      var members = groups[k];
+      var cx = (gi - (keys.length - 1) / 2) * spacing;
+      var cy = 0;
+      var ring = members.length > 1 ? Math.min(78, 24 + members.length * 10) : 0;
+      members.forEach(function (s, i) {
+        var ang = (i / Math.max(members.length, 1)) * Math.PI * 2 - Math.PI / 2;
+        var n = Object.assign({}, s);
+        n.x = n.fx = cx + Math.cos(ang) * ring;
+        n.y = n.fy = cy + Math.sin(ang) * ring;
+        nodes.push(n);
+      });
+    });
+    var cw0 = host.clientWidth || 900;
+    var ch0 = host.clientHeight || 460;
+    var g = ForceGraph()(host)
+      .width(cw0)
+      .height(ch0)
+      .graphData({ nodes: nodes, links: arch.links.map(function (l) { return Object.assign({}, l); }) })
+      .backgroundColor("rgba(0,0,0,0)")
+      .nodeId("id")
+      .linkSource("from_source_id")
+      .linkTarget("to_source_id")
+      .cooldownTicks(1)
+      .nodeRelSize(1)
+      .enableNodeDrag(true)
+      .onNodeDragEnd(function (n) { n.fx = n.x; n.fy = n.y; })
+      .onNodeClick(function (n) { openArchiveTree(n.id); })
+      .linkColor(function (l) {
+        return l.strength === "strong" ? cyan : line;
+      })
+      .linkWidth(function (l) { return l.strength === "strong" ? 1.2 : 0.5; })
+      .linkLineDash(function (l) { return l.strength === "medium" ? [3, 3] : null; })
+      .linkDirectionalParticles(0)
+      .nodeCanvasObject(function (n, ctx, scale) {
+        var r = radius(n);
+        if (n.modified) {
+          ctx.beginPath();
+          ctx.arc(n.x, n.y, r + 4, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(255,207,122,0.16)";
+          ctx.fill();
+        }
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
+        ctx.fillStyle = n.modified ? amber : cyan;
+        ctx.globalAlpha = n.modified ? 1 : 0.85;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        if (scale > 0.55) {
+          var fs = Math.max(9 / scale, 3);
+          ctx.font = fs + "px ui-monospace, monospace";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "top";
+          ctx.fillStyle = dim;
+          ctx.fillText(n.name, n.x, n.y + r + 3 / scale);
+        }
+      })
+      .nodePointerAreaPaint(function (n, color, ctx) {
+        var r = radius(n);
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, r + 3, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    arch.graph = g;
+    // 按节点包围盒精确适配视口（force-graph 默认 zoom 可能裁掉边缘节点）
+    (function fit() {
+      var cw = host.clientWidth || 900, ch = host.clientHeight || 460;
+      var xs = nodes.map(function (n) { return n.x; });
+      var ys = nodes.map(function (n) { return n.y; });
+      var minX = Math.min.apply(null, xs), maxX = Math.max.apply(null, xs);
+      var minY = Math.min.apply(null, ys), maxY = Math.max.apply(null, ys);
+      var pad = 100;
+      var w = Math.max(maxX - minX + pad * 2, 240);
+      var h = Math.max(maxY - minY + pad * 2, 160);
+      var z = Math.min(cw / w, ch / h, 1.6);
+      g.zoom(z).centerAt((minX + maxX) / 2, (minY + maxY) / 2);
+    })();
+    if (window.__LZY_DEBUG) window.__ag = g;
+  }
+
+  function openArchiveTree(sid) {
+    arch.activeSource = sid;
+    arch.tree = null;
+    arch.treeLoading = true;
+    renderApp();
+    API.fetch("/api/archive/sources/" + encodeURIComponent(sid) + "/tree?depth=2")
+      .then(function (d) { arch.tree = d; arch.treeLoading = false; renderApp(); })
+      .catch(function (e) {
+        arch.tree = { error: "扫描失败：" + e.message }; arch.treeLoading = false; renderApp();
+      });
   }
 
   function renderVault() {
@@ -518,6 +735,10 @@
       root.innerHTML = renderRules();
     } else if (state.route === "archive") {
       root.innerHTML = renderArchive();
+      // 等一帧：确保容器已完成布局，否则 force-graph 会按错误尺寸初始化画布
+      if (!arch.loading && !arch.err && arch.sources.length) {
+        requestAnimationFrame(function () { mountArchiveGraph(); });
+      }
     } else {
       root.innerHTML = renderVault();
     }
@@ -925,6 +1146,7 @@
       state.route = el.dataset.route;
       state.taskView = null;
       renderApp();
+      if (state.route === "archive" && !arch.sources.length && !arch.loading) loadArchive();
       return;
     }
     if (el.dataset.network) {
@@ -1083,6 +1305,34 @@
       case "picker-remove":
         if (picker) { var ri = picker.selected.indexOf(el.dataset.path); if (ri >= 0) picker.selected.splice(ri, 1); renderFsPicker(); }
         break;
+      case "arch-import":
+        openFsPicker("attachment", false, function (path) {
+          toast("正在导入：" + path);
+          API.fetch("/api/archive/sources", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ path: path })
+          }).then(function (s) {
+            toast("已导入 " + s.name + "（" + (s.file_count || 0) + " 文件）");
+            loadArchive();
+          }).catch(function (e) { toast("导入失败：" + e.message, "error"); });
+        });
+        break;
+      case "arch-refresh":
+        API.fetch("/api/archive/refresh", { method: "POST" })
+          .then(function () { loadArchive(); })
+          .catch(function (e) { toast("刷新失败：" + e.message, "error"); });
+        break;
+      case "arch-open": openArchiveTree(el.dataset.id); break;
+      case "arch-remove": {
+        var rid = el.dataset.id;
+        API.fetch("/api/archive/sources/" + encodeURIComponent(rid), { method: "DELETE" })
+          .then(function () {
+            toast("已移除（磁盘文件未改动）");
+            if (arch.activeSource === rid) { arch.activeSource = null; arch.tree = null; }
+            loadArchive();
+          }).catch(function (e) { toast("移除失败：" + e.message, "error"); });
+        break;
+      }
       case "picker-cancel": picker = null; closeModal(); break;
       case "picker-confirm":
         if (picker && picker.selected.length) {

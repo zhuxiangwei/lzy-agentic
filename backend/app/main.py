@@ -357,6 +357,64 @@ async def ws_endpoint(ws: WebSocket) -> None:
         await hub.disconnect(ws)
 
 
+# ── 档案库（§5）：只读多仓库地图 ──────────────────────────────
+from . import archive  # noqa: E402
+
+
+@app.get("/api/archive/sources")
+async def archive_sources() -> dict[str, Any]:
+    return {"sources": archive.list_sources()}
+
+
+@app.post("/api/archive/sources")
+async def archive_add(body: dict[str, Any]) -> dict[str, Any]:
+    try:
+        return archive.create_source(str(body.get("path") or ""),
+                                     body.get("name") or None)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.delete("/api/archive/sources/{sid}")
+async def archive_remove(sid: str) -> dict[str, Any]:
+    return {"deleted": archive.remove_source(sid)}
+
+
+@app.get("/api/archive/graph")
+async def archive_graph(include_weak: bool = False) -> dict[str, Any]:
+    """星座网数据：节点=仓库，边=关联。默认不含 weak 边（同父目录等低价值）。"""
+    links = archive.list_links()
+    if not include_weak:
+        links = [l for l in links if l["strength"] != "weak"]
+    return {"nodes": archive.list_sources(), "links": links}
+
+
+@app.post("/api/archive/refresh")
+async def archive_refresh() -> dict[str, Any]:
+    """手动刷新：清状态缓存并重扫。"""
+    archive.invalidate_modified()
+    return {"nodes": archive.list_sources()}
+
+
+@app.post("/api/archive/links/refresh")
+async def archive_refresh_links() -> dict[str, Any]:
+    return {"links": archive.refresh_links()}
+
+
+@app.post("/api/archive/links/{link_id}/reject")
+async def archive_reject(link_id: int, body: dict[str, Any] | None = None) -> dict[str, Any]:
+    rejected = True if body is None else bool(body.get("rejected", True))
+    return {"ok": archive.reject_link(link_id, rejected)}
+
+
+@app.get("/api/archive/sources/{sid}/tree")
+async def archive_tree(sid: str, depth: int = 2) -> dict[str, Any]:
+    try:
+        return archive.scan_tree(sid, depth=max(1, min(depth, 6)))
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
 # ── 静态托管（放最后，避免覆盖 /api 与 /ws）──────────────────
 if settings.web_dir.exists():
     app.mount("/", StaticFiles(directory=str(settings.web_dir), html=True), name="web")

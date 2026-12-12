@@ -80,6 +80,8 @@ chmod +x "$TARGET/backend/start.sh" "$TARGET/backend/stop.sh" 2>/dev/null || tru
 log "同步 web …"
 cp -f "$ROOT"/web/app.js "$ROOT"/web/index.html "$ROOT"/web/styles.css "$TARGET/web/"
 [ -d "$ROOT/web/assets" ] && { mkdir -p "$TARGET/web/assets"; cp -rf "$ROOT"/web/assets/. "$TARGET/web/assets/"; }
+# 前端第三方库（本地 vendor 单文件，零构建）
+[ -d "$ROOT/web/vendor" ] && { mkdir -p "$TARGET/web/vendor"; cp -rf "$ROOT"/web/vendor/. "$TARGET/web/vendor/"; }
 
 rm -rf "$TARGET/backend/app/__pycache__" "$TARGET/backend/__pycache__"
 

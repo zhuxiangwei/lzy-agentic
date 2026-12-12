@@ -86,7 +86,34 @@ CREATE TABLE IF NOT EXISTS infra_action (
     detail  TEXT,
     ts      TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS archive_source (
+    id             TEXT PRIMARY KEY,
+    name           TEXT NOT NULL,
+    path           TEXT NOT NULL,
+    is_git         INTEGER NOT NULL DEFAULT 0,
+    remote_url     TEXT,
+    remote_host    TEXT,
+    remote_owner   TEXT,
+    remote_name    TEXT,
+    file_count     INTEGER NOT NULL DEFAULT 0,
+    dir_count      INTEGER NOT NULL DEFAULT 0,
+    last_commit_at TEXT,
+    created_at     TEXT NOT NULL,
+    updated_at     TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS archive_link (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    from_source_id TEXT NOT NULL,
+    to_source_id   TEXT NOT NULL,
+    kind           TEXT NOT NULL,
+    evidence       TEXT,
+    strength       TEXT NOT NULL DEFAULT 'strong',
+    rejected       INTEGER NOT NULL DEFAULT 0,
+    created_at     TEXT NOT NULL,
+    UNIQUE(from_source_id, to_source_id, kind)
+);
 CREATE INDEX IF NOT EXISTS idx_infra_action_tool ON infra_action(tool_id);
+CREATE INDEX IF NOT EXISTS idx_archive_link_from ON archive_link(from_source_id);
 CREATE INDEX IF NOT EXISTS idx_step_task ON step(task_id);
 CREATE INDEX IF NOT EXISTS idx_artifact_task ON artifact(task_id);
 CREATE INDEX IF NOT EXISTS idx_event_task ON event(task_id);
