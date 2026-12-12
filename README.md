@@ -19,7 +19,9 @@ WSL 任务工作台：把需求整理成任务书，组织多个本地模型做�
 
 ## 设计文档
 
-- [v4 总设计](docs/v4-design.md) — 唯一权威设计
+- [v4 总设计](docs/v4-design.md) — 唯一权威实现设计
+- [平台架构](docs/platform-architecture.md) — 顶层定位：壳子/控制台/能力边界/自举闭环/产物契约
+- [流水线抽象](docs/pipelines.md) — 接力迭代 / AB 赛马 / 圆桌会议，用户可选
 - [Web UI 架构](docs/web-ui-feasibility.md)
 - [浏览器壳选型](docs/browser-shell-research.md)
 - [基础设施模块](docs/infrastructure-module.md)
