@@ -304,6 +304,8 @@ required_changes: |
 
 ### 8.2 接口一览（实现口径）
 
+> 路径中的 `{id}` 为 `{task_id}` / `{tool_id}` / `{sid}` / `{link_id}` 的简写，实际参数名以代码为准；`?scope=` 等查询参数按需附加。
+
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/health` | 健康检查（带 token） |
@@ -311,15 +313,25 @@ required_changes: |
 | GET/PUT | `/api/settings` | 运行时设定（引擎 lan-llm / wan-llm），持久化 `settings.json` |
 | GET/POST | `/api/tasks` | 任务列表 / 创建（建 worktree、落 inputs、登记附件） |
 | GET/DELETE | `/api/tasks/{id}` | 任务详情（含 steps/artifacts/events）/ 删除（清 worktree 与分支，tag 保留） |
+| GET | `/api/tasks/{id}/status` | 只读查询任务状态（轮询兜底） |
 | POST | `/api/tasks/{id}/status` | 更新状态 |
 | POST | `/api/tasks/{id}/taskbook` | 生成任务书（Ornith） |
 | POST | `/api/tasks/{id}/archive` | 人工归档：交付→删流转件→squash 合并→推送→释放 |
 | GET | `/api/tasks/{id}/artifact` | 取产物正文 |
-| GET | `/api/fs/browse` | 只读文件浏览（白名单 + 拒绝 `..`/符号链接逃逸） |
+| GET | `/api/fs/browse?scope=` | 只读文件浏览（白名单 + 拒绝 `..`/符号链接逃逸）。`scope=attachment` 限个人目录（任务附件/工作目录）；`scope=tool` 开放 Windows 固定磁盘 + WSL PATH（工具登记） |
 | GET/POST | `/api/infra/tools` | 工具列表 / 登记 |
 | PUT/DELETE | `/api/infra/tools/{id}` | 修改 / 删除 |
 | POST | `/api/infra/tools/{id}/check`、`/upgrade`、`/cleanup/preview`、`/cleanup/execute` | 检测 / 升级 / 清理预览 / 清理执行 |
+| GET | `/api/infra/export` | 导出工具登记为 JSON |
+| POST | `/api/infra/import` | 导入工具登记（按 id 更新或新建，不执行命令） |
 | GET | `/api/infra/actions` | 操作日志 |
+| GET/POST | `/api/archive/sources` | 档案源列表 / 导入目录（读 remote、统计规模） |
+| DELETE | `/api/archive/sources/{sid}` | 移除档案源（仅解除关联，不删磁盘文件） |
+| GET | `/api/archive/sources/{sid}/tree` | 扫描目录树（含 git status 修改标记，`depth` 控制层数） |
+| GET | `/api/archive/graph` | 星座网数据（节点=仓库、边=关联；默认不含 weak 边） |
+| POST | `/api/archive/refresh` | 刷新各仓库修改状态（清缓存重扫） |
+| POST | `/api/archive/links/refresh` | 重新提取关联边 |
+| POST | `/api/archive/links/{id}/reject` | 否决某条关联（持久化，不再出现） |
 | POST | `/api/shutdown` | 停止后端（壳子"退出并停止后端"调用） |
 | WS | `/ws` | 事件推送 + 控制命令（abort/archive/confirm_taskbook/answer_question） |
 
@@ -369,7 +381,7 @@ required_changes: |
 - 字段：`id`、`category`、`name`、`path_kind`、`path`、`args`、`env`、`version_cmd`、`check_cmd`、`upgrade_cmd`、`cleanup_rules`、`enabled`、`notes`。
 - 功能：登记编辑、安装检测（已安装/未检测到/检测失败）、升级维护、数据清理、操作日志。
 - 安全：不提供任意命令输入框，只执行白名单预定义命令；升级/清理先预览、二次确认；清理先扫描只读清单 → 警告 + 列路径 + 确认 → 备份 → 回收站 → 每批最多 10 项、失败即停；禁止个人目录递归清理；动作写 `infra_action`，失败不静默重试。
-- 与 `start.sh` 联动：qie-ai 等登记为基础设施项，自检读取同一份配置（**现状：尚未联动**——自检走环境变量与内置路径，登记与自检两处维护，待开发实现）。
+- 与 `start.sh` 联动：qie-ai 等登记为工具箱条目，自检读取同一份配置（**现状：尚未联动**——自检走环境变量与内置路径，登记与自检两处维护，待开发实现）。
 
 端点：`GET/POST/PUT/DELETE /api/infra/tools`、`POST /api/infra/tools/{id}/{check|upgrade|cleanup/preview|cleanup/execute}`、`GET /api/infra/actions`。
 
@@ -387,6 +399,8 @@ SQLite 默认 `backend/data/workbench.db`（可用 `LZY_DATA_DIR` 覆盖目录�
 | `event` | id, task_id, level, message, ts, step, model, artifact, verdict |
 | `infra_tool` | id, category, name, path_kind, path, args, env, version_cmd, check_cmd, upgrade_cmd, cleanup_rules, enabled, notes, created_at, updated_at |
 | `infra_action` | id, tool_id, action, status, message, detail, ts |
+| `archive_source` | id, name, path, is_git, remote_url, remote_host, remote_owner, remote_name, file_count, dir_count, last_commit_at, created_at, updated_at |
+| `archive_link` | id, from_source_id, to_source_id, kind（same_owner/same_host/same_parent_dir）, evidence, strength（strong/medium/weak）, rejected, created_at；`UNIQUE(from_source_id,to_source_id,kind)` |
 
 `report` 表在设计中预留（独立报告实体），当前实现未启用——终止报告与审核结论已分别落在 `90-report.md` 产物和 `step.verdict` 中。
 
@@ -423,6 +437,9 @@ SQLite 默认 `backend/data/workbench.db`（可用 `LZY_DATA_DIR` 覆盖目录�
 - 模型提问统一走列表框；Ornith 无工具能力，执行期工具能力只属 opencode 且受 permission 白名单约束。
 - 不做托盘通知；Tauri Shell 无边框自绘，窗口控制（最小化 / 最大化还原 / 退出）全部由页面按钮承担。
 - 保险柜仅占位，细节待定；不引入 v2 的 observer / supervisor / 干预模块。
+- **平台编程边界**：平台（AI 任务）只能生成浏览器可执行的内容（HTML/CSS/JS）与数据产物；不得修改后端代码与接口。需要 HTML 以外的能力时，由人工新增后端接口后再由平台调用（见 [平台架构](platform-architecture.md) §3）。
+- **产物安全**：产物默认只能调用只读接口；写操作必须由后端转成任务并走人工确认，禁止产物直接执行写操作。
+- **产物所有权**：平台层代码可随版本升级，用户层产物（各模块内容）永不覆盖，仅追加版本。
 
 ---
 
