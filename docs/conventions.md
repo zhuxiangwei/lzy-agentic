@@ -42,7 +42,7 @@
 | 任务状态 | `status` | 英文 snake_case | 是 | 否 |
 | 流水线阶段 | `stage` | 英文 snake_case | 是 | 否 |
 | 结构化判定 | `verdict` | `PASS` / `MINOR` / `MAJOR` / `REJECT` | 是 | 否 |
-| 产物模块 | `module` | `archive` / `toolbox` / `automation` | 是（URL 路径） | 否 |
+| 产物模块 | `module` | `archive` / `toolbox` / `automation` / `vault` | 是（URL 路径） | 否 |
 | 条件类型 | `condition_type` | `once` / `fixed_count` / `forever` | 是 | 否 |
 | 工具箱分类 | `infra.category` | 中文 | 否（仅 body/DB/UI） | 否 |
 
@@ -56,6 +56,7 @@
 | `coding` | 代码编写 | 在 worktree 内实现与提交 |
 | `test` | 项目测试 | 用例、执行与缺陷记录 |
 | `review` | 资料审核 | 材料核对与结论归档 |
+| `evolve` | 自我进化 | 平台自身四模块页面改造与发布 |
 
 **实现要求**：
 
@@ -95,7 +96,7 @@
 | 侧栏入口 | 控制台 / 工具箱 / 自动化 / 档案库 / 保险柜 |
 | 侧栏 → 任务列表页 | 控制台 |
 | 侧栏 → 工具登记页 | 工具箱（模块内部沿用 `infra` 命名，接口前缀不变） |
-| 任务类型 | 展示：需求分析 / 方案调研 / 系统运维 / 代码编写 / 项目测试 / 资料审核；标识见 §1.5 |
+| 任务类型 | 展示：需求分析 / 方案调研 / 系统运维 / 代码编写 / 项目测试 / 资料审核 / 自我进化；标识见 §1.5 |
 | 项目名 / 代号 / 窗口标题 | `lzy-agentic` / `LZY AGENTIC` |
 | 页面顶栏宣传文案 | `// 天枢座舱`（仅宣传，与项目名区分） |
 

@@ -91,16 +91,16 @@ lzy-agentic 不是"一个 AI 编程工具"，而是**一个能自己长出应用
 
 ### 5.2 生命周期
 
-草稿只在任务 worktree 中存在；人工在控制台核对并手动执行任务，任务归档时把最终页面与依赖覆盖部署到 `data/modules/<module>/`。不保留旧版本；页面不满意时重跑任务并重新归档。
+外部项目任务的产物留在项目 worktree，归档随 git 合并进入项目仓库，不产生独立部署目录。
 
-**lzy-agentic 自身产物例外**：自身改造任务归档时直接覆盖框架目录，不进入 `data/modules/`。
+平台模块任务（`task_type=evolve`）的工作目录直接是 `<exe目录>/data/modules/<module>/` 的本地 git 仓库。开发与发布都在该仓库的 worktree 分支上完成，合并即发布；不复制产物，归档后删除任务产物目录，痕迹留在 commit / tag。四个模块各有仓库：`archive` / `toolbox` / `automation` / `vault`；保险柜仅占位。
 
 ### 5.3 分层所有权
 
 | 层 | 内容 | 升级行为 |
 |---|---|---|
-| 平台层 | 壳子、渲染器、框架页面、路由 | 随版本升级；lzy-agentic 自身产物归档时可直接覆盖 |
-| 用户层 | 四个模块的最终部署产物与数据 | 位于 `exe目录/data/modules/`，不进 git；平台升级不清理 |
+| 平台层 | 壳子、渲染器、框架页面、路由 | 随平台版本升级，不由四模块 evolve 任务改写 |
+| 用户层 | 四个模块的页面仓库 | 位于 `exe目录/data/modules/`；每个模块是独立本地 git 仓库，平台升级不清理 |
 
 ### 5.4 风格一致性（不用 DSL）
 
@@ -114,9 +114,11 @@ AI 直接写 HTML，风格统一靠任务书约束，而非限制表达：
 
 ### 5.5 实现口径
 
-**部署目录**：`<exe目录>/data/modules/<module>/`，只存最终页面、数据文件与本地依赖；不进 git，不进 WSL 后端目录。WSL 后端目录只放固化框架内容。
+**部署目录**：`<exe目录>/data/modules/{archive,toolbox,automation,vault}/`，每个目录一个独立本地 git 仓库，只存页面、样式、脚本与本地依赖；不进 WSL 后端框架目录。
 
-**流程**：任务在 worktree 生成草稿 → 人工在控制台核对并手动执行 → 任务归档把最终文件覆盖到部署目录。模块入口直接加载 `<module>/index.html`。不提供 `/api/artifacts/*` 版本/发布接口，部署由 `POST /api/tasks/{id}/archive` 完成。
+**流程**：`evolve` 任务在模块仓库的 worktree 生成页面 → 人工核对并手动执行 → 归档时 squash 合并即发布 → 删除任务产物目录。外部项目任务归档只做 git 合并，无部署步骤。不提供 `/api/artifacts/*` 版本/发布接口，部署由 `POST /api/tasks/{id}/archive` 完成。
+
+**数据**：HTML 只含骨架与本地依赖；工具箱、自动化、档案库的动态数据通过同源 `/api/*` 获取，不写死在 HTML 中。保险柜仅占位。
 
 **访问映射**：后端把 `LZY_MODULES_ROOT`（由 `start.sh` 从 exe 目录推导并转换为 WSL 路径）静态挂载到 `/modules/`；iframe 加载 `/modules/<module>/index.html?token=<token>`。部署目录位于 Windows 侧，不进 WSL 后端框架目录。
 

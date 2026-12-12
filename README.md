@@ -66,7 +66,8 @@
 | 时间格式（ISO 8601 带偏移 / 整数+单位） | conventions §2 | `tasks.py`、automation（待建） | 部分合规 |
 | 平台四层结构 | platform §2 | 整体架构 | 已实现 |
 | 能力边界（仅浏览器） | platform §3 | — | 约束（非功能） |
-| 最终产物部署（任务归档 → exe 目录） | platform §5.5 / v4 §4.2 | — | 未实现 |
+| 任务类型 `evolve`（自我进化） | conventions §1.5 / pipelines §5.1 | — | 未实现 |
+| 平台模块任务归档发布（模块仓库合并即发布） | platform §5.5 / v4 §4.2 | — | 未实现 |
 | 自举闭环 | platform §4 | — | 目标态（部分达成） |
 | 流水线 · 接力迭代 | pipelines §3.1 | `pipeline.py`（与 AB 串接） | 已实现（未抽象） |
 | 流水线 · AB 赛马 | pipelines §3.2 | `pipeline.py`（方案阶段） | 已实现（未抽象） |
