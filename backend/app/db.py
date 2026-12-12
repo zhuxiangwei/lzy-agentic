@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS task (
     title        TEXT NOT NULL,
     type         TEXT NOT NULL,
     module       TEXT,
+    pipeline     TEXT,
     cwd          TEXT NOT NULL,
     ref_dirs     TEXT NOT NULL DEFAULT '',
     worktree_path TEXT,
@@ -158,6 +159,9 @@ def init_db() -> None:
     task_cols = {row[1] for row in conn.execute("PRAGMA table_info(task)")}
     if "module" not in task_cols:
         conn.execute("ALTER TABLE task ADD COLUMN module TEXT")
+    # task 补 pipeline（用户选线；缺省按任务类型回填）
+    if "pipeline" not in task_cols:
+        conn.execute("ALTER TABLE task ADD COLUMN pipeline TEXT")
     # infra_tool 补 blacklisted（人工拉黑只禁用执行）
     infra_cols = {row[1] for row in conn.execute("PRAGMA table_info(infra_tool)")}
     if "blacklisted" not in infra_cols:

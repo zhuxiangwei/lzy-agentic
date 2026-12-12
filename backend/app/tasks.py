@@ -24,6 +24,34 @@ TASK_TYPES = {
 def task_type_label(task_type: str) -> str:
     return TASK_TYPES.get(task_type, task_type)
 
+
+# 流水线（pipelines §3/§5）：圆桌会议仅登记，当前不可选
+PIPELINES = {"relay": "接力迭代", "race": "AB 赛马", "roundtable": "圆桌会议"}
+SELECTABLE_PIPELINES = ("relay", "race")
+
+# 任务类型默认流水线（pipelines §5.1）：只是默认值，创建时可改选
+DEFAULT_PIPELINE = {
+    "requirement": "race",
+    "research": "race",
+    "ops": "relay",
+    "coding": "race",
+    "test": "relay",
+    "review": "relay",
+    "evolve": "race",
+}
+
+
+def pipeline_label(pipeline: str | None) -> str:
+    return PIPELINES.get(pipeline or "", "—")
+
+
+def resolve_pipeline(task_type: str, pipeline: str | None) -> str:
+    """用户选择优先；未选则按任务类型回填默认流水线。"""
+    chosen = pipeline or DEFAULT_PIPELINE.get(task_type, "relay")
+    if chosen not in SELECTABLE_PIPELINES:
+        raise ValueError(f"未知流水线: {chosen}（可选 {', '.join(SELECTABLE_PIPELINES)}）")
+    return chosen
+
 # 状态机（§7.1）。draft→taskbook_review→plan_dual→plan_merge→plan_confirm
 # →execution_A→review_B→(revise_B→review_C)→final_review_D→done/aborted
 STAGES = ["draft", "taskbook_review", "plan_dual", "plan_merge", "plan_confirm",
@@ -123,13 +151,15 @@ def create_task(title: str, task_type: str, cwd: str,
                 attachments: list[dict[str, Any]] | None = None,
                 network: str = "lan-llm",
                 request_text: str = "",
-                module: str | None = None) -> dict[str, Any]:
+                module: str | None = None,
+                pipeline: str | None = None) -> dict[str, Any]:
     from pathlib import Path
 
     from . import gitops  # 局部导入，避免与顶层 db/events 模块的加载顺序耦合
 
     if task_type not in TASK_TYPES:
         raise ValueError(f"未知任务类型: {task_type}")
+    pipeline = resolve_pipeline(task_type, pipeline)
     if task_type == "evolve":
         if module not in gitops.MODULES:
             raise ValueError(f"evolve 任务必须指定有效模块: {module}")
@@ -153,6 +183,7 @@ def create_task(title: str, task_type: str, cwd: str,
         "title": title,
         "task_type": task_type,
         "module": module,
+        "pipeline": pipeline,
         "cwd": str(Path(cwd).resolve()),
         "ref_dirs": refs,
         "worktree": str(info.worktree),
@@ -192,10 +223,10 @@ def create_task(title: str, task_type: str, cwd: str,
 
     with tx() as conn:
         conn.execute(
-            """INSERT INTO task(id,title,type,module,cwd,ref_dirs,worktree_path,base_branch,
-                                 storage_dir,status,created_at,updated_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (tid, title, task_type, module, cwd,
+            """INSERT INTO task(id,title,type,module,pipeline,cwd,ref_dirs,worktree_path,
+                                 base_branch,storage_dir,status,created_at,updated_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (tid, title, task_type, module, pipeline, cwd,
              json.dumps(refs, ensure_ascii=False),
              str(info.worktree), info.base_branch,
              str(info.storage_dir), "draft", ts, ts),

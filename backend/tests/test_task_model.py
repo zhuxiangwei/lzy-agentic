@@ -51,5 +51,22 @@ class ArchiveDispatchTest(unittest.TestCase):
         self.assertTrue(result["released"])
 
 
+class PipelineSelectionTest(unittest.TestCase):
+    def test_default_pipeline_matches_doc_table(self):
+        self.assertEqual(tasks.DEFAULT_PIPELINE, {
+            "requirement": "race", "research": "race", "ops": "relay",
+            "coding": "race", "test": "relay", "review": "relay", "evolve": "race",
+        })
+
+    def test_resolve_pipeline_user_choice_overrides_default(self):
+        self.assertEqual(tasks.resolve_pipeline("ops", None), "relay")
+        self.assertEqual(tasks.resolve_pipeline("ops", "race"), "race")
+        self.assertEqual(tasks.resolve_pipeline("evolve", None), "race")
+
+    def test_resolve_pipeline_rejects_unselectable(self):
+        with self.assertRaises(ValueError):
+            tasks.resolve_pipeline("coding", "roundtable")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -68,6 +68,7 @@ class TaskCreate(BaseModel):
     network: str = "lan-llm"
     request_text: str = ""
     module: str | None = None
+    pipeline: str | None = None
 
 
 # ── REST ─────────────────────────────────────────────────────
@@ -116,7 +117,8 @@ async def api_create_task(body: TaskCreate) -> dict[str, Any]:
                                  attachments=body.attachments,
                                  network=body.network,
                                  request_text=body.request_text,
-                                 module=body.module)
+                                 module=body.module,
+                                 pipeline=body.pipeline)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 

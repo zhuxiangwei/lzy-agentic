@@ -25,6 +25,19 @@
     { id: "automation", label: "自动化" },
     { id: "vault", label: "保险柜" }
   ];
+  // 流水线由用户选；任务类型只给默认值（pipelines §5）。圆桌会议仅登记，暂不可选。
+  var PIPELINES = [
+    { id: "relay", label: "接力迭代", desc: "快慢模型在同一产物上多轮打磨，交付导向" },
+    { id: "race", label: "AB 赛马", desc: "A/B 隔离产出，C 裁决融合后打回复核" }
+  ];
+  var DEFAULT_PIPELINE = {
+    requirement: "race", research: "race", ops: "relay", coding: "race",
+    test: "relay", review: "relay", evolve: "race"
+  };
+  var pipelineLabel = function (id) {
+    var p = PIPELINES.find(function (x) { return x.id === id; });
+    return p ? p.label : "—";
+  };
   var typeLabel = function (id) {
     var t = TASK_TYPES.find(function (x) { return x.id === id; });
     return t ? t.label : id;
@@ -246,7 +259,7 @@
     search: "",
     stateFilter: "all",
     sort: "name",
-    wizard: { step: 1, type: null, module: null, dirs: [], settings: "", text: "", attachments: [] },
+    wizard: { step: 1, type: null, module: null, pipeline: null, dirs: [], settings: "", text: "", attachments: [] },
     qSelected: -1,
     qCustom: "",
     urlDraft: ""
@@ -304,15 +317,6 @@
       '</h2></div><button class="btn btn-ghost btn-icon" data-action="modal-close" aria-label="关闭">×</button></div>';
   }
 
-  function stageStrip(idx, status) {
-    var out = "";
-    for (var i = 0; i < STAGES.length; i++) {
-      var cls = (i < idx || (status === "done" && i === idx)) ? "done" : (i === idx && status !== "done" && status !== "aborted" ? "active" : "");
-      out += '<i class="' + cls + '" title="' + esc(STAGES[i]) + '"></i>';
-    }
-    return '<div class="stage-strip">' + out + "</div>";
-  }
-
   function renderTasks() {
     var h = '<div class="page-head"><div><span class="eyebrow">MISSION CONTROL</span>' +
       '<h1 class="page-title">控制台</h1>' +
@@ -345,7 +349,7 @@
     tasks.forEach(function (t) {
       h += '<tr><td><div><div class="task-title">' + esc(t.title) + '</div><div class="task-id">' + esc(t.id) + " · " + esc(t.branch || ("lzy/" + t.id)) + "</div></div></td>" +
         "<td><span class=\"task-type\">" + esc(typeLabel(t.type)) + "</span></td>" +
-        "<td>" + stageStrip(STATUS_STAGE[t.status] || 0, t.status) + "</td>" +
+        "<td>" + esc(pipelineLabel(t.pipeline)) + "</td>" +
         "<td>" + badge(t.status) + "</td>" +
         '<td class="task-time">' + esc((t.created_at || "").slice(5, 16).replace("T", " ") || "—") + "</td>" +
         '<td class="task-time">' + esc((t.updated_at || "").slice(5, 16).replace("T", " ") || "—") + "</td>" +
@@ -628,6 +632,13 @@
         });
         h += "</div><div class=\"field-hint\">工作目录与发布仓库由模块自动确定，下一步无需选目录。</div></div>";
       }
+      h += '<div class="field" style="margin-top:18px"><span class="field-label">流水线' +
+        (w.type ? '（默认：' + esc(pipelineLabel(DEFAULT_PIPELINE[w.type])) + "）" : "") + '</span><div class="segmented">';
+      PIPELINES.forEach(function (p) {
+        h += '<button class="btn btn-sm' + (w.pipeline === p.id ? " btn-primary" : "") +
+          '" data-action="wiz-pipeline" data-pipeline="' + esc(p.id) + '" title="' + esc(p.desc) + '">' + esc(p.label) + "</button>";
+      });
+      h += "</div><div class=\"field-hint\">任务类型只提供默认值；同一类型可换线重跑。</div></div>";
     } else if (w.step === 2) {
       if (w.type === "evolve") {
         h += '<p class="wizard-desc">平台模块任务的工作目录自动指向所选模块的本地 git 仓库；归档合并即发布。</p>' +
@@ -689,6 +700,7 @@
     } else {
       h += '<p class="wizard-desc">提交后由流水线步骤 A 的 Ornith 生成任务书，本步不生成任务书。</p>' +
         '<dl class="summary-grid"><dt>任务类型</dt><dd>' + esc((TASK_TYPES.find(function (x) { return x.id === w.type; }) || {}).label || "未选择") + "</dd>" +
+        "<dt>流水线</dt><dd>" + esc(pipelineLabel(w.pipeline)) + "</dd>" +
         "<dt>目标模块</dt><dd>" + esc(w.type === "evolve" ? ((MODULES.find(function (m) { return m.id === w.module; }) || {}).label || "未选择") : "—") + "</dd>" +
         "<dt>主工作目录</dt><dd><code>" + esc(w.type === "evolve" ? "模块仓库自动确定" : (w.dirs[0] || "未选择")) + "</code></dd>" +
         "<dt>参考目录</dt><dd>" + esc(w.dirs.slice(1).join("、") || "无") + "</dd>" +
@@ -714,6 +726,7 @@
     var w = state.wizard;
     if (w.step === 1 && !w.type) return wizardError("请先选择任务类型");
     if (w.step === 1 && w.type === "evolve" && !w.module) return wizardError("请选择目标模块");
+    if (w.step === 1 && !w.pipeline) return wizardError("请选择流水线");
     if (w.step === 2 && w.type !== "evolve" && !w.dirs.length) return wizardError("必须选择至少一个项目文件夹作为工作目录");
     if (w.step === 4 && !w.text.trim()) return wizardError("请填写任务内容");
     if (w.step === 5) {
@@ -725,6 +738,7 @@
         title: w.text.trim().slice(0, 28) + (w.text.trim().length > 28 ? "…" : ""),
         type: w.type,
         module: w.type === "evolve" ? w.module : null,
+        pipeline: w.pipeline,
         cwd: w.type === "evolve" ? "" : w.dirs[0],
         ref_dirs: w.dirs.slice(1),
         settings_note: w.settings || "",
@@ -997,7 +1011,7 @@
         toast("已从后端重新拉取状态");
         break;
       case "new-task":
-        state.wizard = { step: 1, type: null, dirs: [], settings: "", text: "", attachments: [] };
+        state.wizard = { step: 1, type: null, module: null, pipeline: null, dirs: [], settings: "", text: "", attachments: [] };
         renderWizard();
         break;
       case "open-task":
@@ -1103,9 +1117,11 @@
       case "wiz-type":
         state.wizard.type = el.dataset.type;
         if (state.wizard.type !== "evolve") state.wizard.module = null;
+        state.wizard.pipeline = DEFAULT_PIPELINE[state.wizard.type] || "relay";
         renderWizard();
         break;
       case "wiz-module": state.wizard.module = el.dataset.module; renderWizard(); break;
+      case "wiz-pipeline": state.wizard.pipeline = el.dataset.pipeline; renderWizard(); break;
       case "wiz-pick-dir":
         var p = el.dataset.path, ix = state.wizard.dirs.indexOf(p);
         if (ix >= 0) state.wizard.dirs.splice(ix, 1); else state.wizard.dirs.push(p);
