@@ -79,7 +79,7 @@ UI 顶栏右侧常驻一个全局切换项「引擎」，与状态芯片同排�
 
 | 步骤 | 内容 | 产物 |
 |---|---|---|
-| 1 | 选择任务类型：需求分析 / 方案调研 / 系统运维 / **代码编写** / 项目测试 / 资料审核 / **自我进化**；**同一步内选择流水线**，默认值按类型带出（见 [pipelines §5.1](pipelines.md)），可自行改选 | `meta.yaml` 的 `task_type`、`pipeline` |
+| 1 | 选择任务类型：需求分析 / 方案调研 / 系统运维 / **代码编写** / 项目测试 / 资料审核 / **自我进化**；**同一步内选择流水线**，默认值按类型带出（见 [pipelines §6.1](pipelines.md)），可自行改选 | `meta.yaml` 的 `task_type`、`pipeline` |
 | 2 | **必须**选择项目文件夹作为工作目录；支持多选，第一个为主工作目录，其余只读参考；未指定则阻止下一步。主目录非 git 仓库时自动 `git init` 建本地仓库（不联网、不建远端）；worktree 分支在**提交任务时建立**，本步仅选定与校验目录（见 §4.1） | `00-task-setup.md` |
 | 3 | 填写任务设定：仅补充 opencode 的额外设定，不覆盖全局；「引擎」是全局设定（§2.1），不在此处重复选择 | `00-task-setup.md` 补充段 |
 | 4 | 输入文字 + 任意数量附件（图片、视频等） | `inputs/`、`inputs/manifest.md` |
@@ -111,22 +111,22 @@ UI 顶栏右侧常驻一个全局切换项「引擎」，与状态芯片同排�
 ├── inputs/
 │   ├── manifest.md
 │   └── <附件>
-├── 10-plan-hy4flash.md         # 方案 A
-├── 11-plan-qwen4.md            # 方案 B
-├── 12-plan-merged.md           # 融合方案书
-├── 12-verdict.yaml             # C 融合判定（独立短文件，§6）
-├── 13-confirm-hy4flash.md      # A 复核融合方案
-├── 14-confirm-qwen4.md         # B 复核融合方案
-├── 20-execution.md             # 执行产物：修正轮就地改写
-├── 21-review-qwen4.md
-├── 22-review-inkling.md
-├── 30-final-review-27b.md
-└── 90-report.md
+├── 20-relay-A.md               # relay：A 棒产出（认可即交付）
+├── 21-relay-B.md               # relay：B 棒产出
+├── 22-relay-C.md               # relay：C 棒产出
+├── 23-relay-D.md               # relay：D 棒产出（终审，不认可则终止）
+├── 10-plan-hy4flash.md         # race：A 隔离产出
+├── 11-plan-qwen4.md            # race：B 隔离产出
+├── 12-plan-merged.md           # race：C 融合结果
+├── 12-verdict.yaml             # race：C 融合判定（独立短文件，§6）
+├── 13-confirm-hy4flash.md      # race：A 复核融合结果
+├── 14-confirm-qwen4.md         # race：B 复核融合结果
+└── 90-report.md                # 终止报告（非正常交付）
 ```
 
 ### 4.1 git worktree 痕迹数据库（最高优先级原则）
 
-**git 历史是流水线的事实来源与痕迹数据库，优先级高于 SQLite；MD 是当前快照，SQLite 只做查询索引。** 凡能用 git 记录的，一律记录，贯穿任务书、方案书、执行与审核全流程。
+**git 历史是流水线的事实来源与痕迹数据库，优先级高于 SQLite；MD 是当前快照，SQLite 只做查询索引。** 凡能用 git 记录的，一律记录，贯穿任务书与各棒交付物。
 
 **单仓库 + 任务 worktree 分支**：
 
@@ -137,14 +137,14 @@ UI 顶栏右侧常驻一个全局切换项「引擎」，与状态芯片同排�
 
 **提交与留痕**：
 
-- 每一步模型调用或人工改动落盘后立即 commit（代码 + 产物在同一 commit 或相邻 commit，同一条线），message 含 `step`、`model`、`verdict`、轮次（如 `revise#2`）；`step.commit_sha` 记录该步提交。
-- 关键里程碑用 **tag** 固定，命名空间为 `lzy/<task_id>/<tag>`（避免多任务重名覆盖）：`taskbook-generated`、`taskbook-confirmed`、`plan-merged`、`plan-accepted`、`executed`、`execution-revised#N`、`review-c-passed`、`final-reviewed`。tag 是痕迹的永久锚点，删分支也不删 tag，commit 通过 tag 仍可达。
-- 任务书（两版）与执行产物（多轮修正）就地改写同一文件、路径不变，靠 tag 与 commit 序号保留全部版本；审核基于 git log / diff 判断，不看当前快照。
+- 每一棒产出落盘后立即 commit（代码 + 产物在同一 commit 或相邻 commit，同一条线），message 含 `step`、`model`、`verdict`；`step.commit_sha` 记录该棒提交，即任务交付物的可追溯锚点。
+- 关键里程碑用 **tag** 固定，命名空间为 `lzy/<task_id>/<tag>`（避免多任务重名覆盖）：`taskbook-generated`、`taskbook-confirmed`、`relay-A-passed`/`relay-B-passed`/`relay-C-passed`/`relay-D-passed`、`race-produced`、`race-merged`、`race-accepted`。tag 是痕迹的永久锚点，删分支也不删 tag，commit 通过 tag 仍可达。
+- 交付物是任务分支上的 commit（含文档快照与仓库代码修改），git log / diff 是审核依据，不看当前快照。
 - 人工改动产物或代码后更新 `artifact.sha256` 与 step 记录。
 
 ### 4.2 任务归档（人工发起，不属自动流程）
 
-**自动流程到 27b 终审产物输出即结束**。归档动作**由用户手动点击"归档任务"发起**，系统不自动执行；用户不发起则任务停留于终审产物状态，任务本身已结束。
+**自动流程在交付物 commit 落定后即 `done`**。归档动作**由用户手动点击"归档任务"发起**，系统不自动执行；用户不发起则任务停留于 `done`，任务本身已结束。
 
 归档按任务类型分两类：
 
@@ -152,7 +152,7 @@ UI 顶栏右侧常驻一个全局切换项「引擎」，与状态芯片同排�
 
 工作目录是用户选定的项目仓库，worktree 就是该仓库的专用分支；归档只整合 git 痕迹，不产生新目录。
 
-1. **交付**：把成果文档（`90-report.md`、终审结论等）交付到项目文档体系 `docs/tasks/<task_id>/`；过程件不交付，由 git 历史承载。
+1. **交付**：把成果文档（交付物 commit 对应的产物快照，如 `23-relay-D.md`、`12-plan-merged.md`）复制到项目文档体系 `docs/tasks/<task_id>/`；过程件不交付，由 git 历史承载。
 2. **删流转件**：工作副本 `.lzy-agentic/` 删除，痕迹仍在 commit / tag 里。
 3. **合并（squash）**：把 `lzy/<task_id>` 压成单个 commit 合回原分支。
 4. **推送**：有远端则推任务分支与 tag；无远端则留本地。
@@ -180,10 +180,10 @@ UI 顶栏右侧常驻一个全局切换项「引擎」，与状态芯片同排�
 | 角色 | 模型 | 模型 ID（后段） | qie-ai 底座 | 生命周期 |
 |---|---|---|---|---|
 | 任务书生成 + 就地审核 | Ornith | Windows 侧直接调用 | 同部署按需启停 | 任务书确认后立即停止 |
-| 方案 A / 执行 A / 审核 B | Hy4-Flash | `<provider>/hy4-flash-sq-128` | `strata hy4` | 串行切换 |
-| 方案 B / 就地修正 B / 复核 B | Qwen4 35B A3B | `<provider>/Qwen4-35B-A3B-BF16` | `llamacpp` | 串行切换 |
-| 方案 C 融合 / 复核 C | Inkling 2 Mini | `<provider>/inkling-2-mini-sq-20` | `strata inkling` | 串行切换 |
-| 终审 D | Qwen3.8 27B | `<provider>/Qwen3.8-27B-UD-Q8_K_XL` | `llamacpp` | 串行切换 |
+| A 棒 / race A | Hy4-Flash | `<provider>/hy4-flash-sq-128` | `strata hy4` | 串行切换 |
+| B 棒 / race B | Qwen4 35B A3B | `<provider>/Qwen4-35B-A3B-BF16` | `llamacpp` | 串行切换 |
+| C 棒 / race C 裁判 | Inkling 2 Mini | `<provider>/inkling-2-mini-sq-20` | `strata inkling` | 串行切换 |
+| D 棒（relay 终审） | Qwen3.8 27B | `<provider>/Qwen3.8-27B-UD-Q8_K_XL` | `llamacpp` | 串行切换 |
 
 `<provider>` = 全局设定值 `lan-llm`（内网，默认）或 `wan-llm`（外网）；两套 provider 的模型清单一致，切换网络不改模型名后半段，只换前缀。切底座（`qie_ai`）后模型名后半段按表切换到目标底座承载的模型，前缀保持不变——两套 provider 都要能对应到该模型。
 
@@ -223,11 +223,11 @@ required_changes: |
   ...
 ```
 
-- `PASS` 无问题；`MINOR` 有建议但不阻塞，其建议由终审模型汇总进 `30-final-review-27b.md`，作为最终报告的一部分供人工参考（即「MINOR 待办」）。
-- `MAJOR` / `REJECT` / `blocking: true`：阻塞，按流水线规则处理，不做模型间仲裁；**该规则适用于步骤 A/B/C，终审 D 例外**（见 §7 步骤 D）。
+- `PASS` 无问题；`MINOR` 有建议但不阻塞。relay 中 `PASS`/`MINOR` 均视为该棒认可、提前交付；race 中 A/B 复核 `PASS`/`MINOR` 视为认可。
+- `MAJOR` / `REJECT` / `blocking: true`：阻塞，按流水线规则处理，不做模型间仲裁；relay 中视为该棒不认可、传给下一棒，D 棒不认可则终止；race 中视为终止。
 - `divergence: major`：两份方案严重分歧，融合步骤据此终止任务。
-- **判定载体**：判定结构通常写在评审产物正文末尾；**C 融合步骤例外**——其方案正文较长，模型常在长文末尾漏写 YAML，故改为写入独立短文件 `12-verdict.yaml`，后端解析时优先读该文件、缺失才回退 `12-plan-merged.md` 正文（§7 步骤 B）。其他步骤仍在各自产物正文末尾给出判定。
-- 解析失败、字段缺失、结论矛盾一律按阻塞处理，终止任务；**终审 D 例外**：其结构解析失败不影响任务完成，报告正文照常保留。
+- **判定载体**：判定结构写在各棒产物正文末尾；**race 的 C 融合例外**——其正文较长，模型常在长文末尾漏写 YAML，故改为写入独立短文件 `12-verdict.yaml`，后端解析时优先读该文件、缺失才回退 `12-plan-merged.md` 正文（§7 步骤 B-race）。
+- 解析失败、字段缺失、结论矛盾一律按阻塞处理：relay 中视为该棒不认可（D 棒则终止），race 中视为终止。
 
 ---
 
@@ -235,58 +235,60 @@ required_changes: |
 
 ### 7.0 流水线抽象与选线
 
-流水线的**定义、拓扑与选线规则见 [流水线抽象](pipelines.md)**（唯一权威，本节不重复）。
+流水线的**定义、拓扑、任务原子性与选线规则见 [流水线抽象](pipelines.md)**（唯一权威，本节不重复）。
 
-本设计采用固定步骤链：AB 赛马用于方案阶段，接力迭代用于执行与审核阶段。抽象方向是把步骤链表述为「拓扑 + 模型分配 + 终止条件」，任务只声明"用哪条流水线 + 投喂什么关键词"；现有 A/B/C/D 分工、判定协议、git 痕迹、worktree、人工确认点全部保留。
+**任务原子性**：一个任务 = 一份任务书 + 一条流水线 + 一个交付物（worktree 分支上的一次 commit，含文档与/或项目仓库代码修改）。不串"写方案→执行方案"两段。任务类型是场景化描述，只提供默认流水线，用户可改选。
+
+**交付物**：每棒经 `_commit_step` 把该步全部改动（文档快照 + 代码修改）一起提交到任务分支，sha 记在 step 上；文档产物是额外登记的可读快照，不是交付物本身。归档（§4.2）把该分支 squash 合回主干。
+
+**模型分工**：A = hy4flash，B = qwen4 35b，C = inkling，D = qwen 3.8 27b。下文 tag 名均按 §4.1 自动加 `lzy/<task_id>/` 前缀。
 
 > 实现状态见 [根 README](../README.md) §3。
 
 ---
 
-任务是一条**有序流水线**：每一环以上一环的产物为输入，产出本环产物，文件即接口、就地改写、git 留痕。任一环阻塞或不被接受，任务即**终止**（`aborted`），不自动重试、不进归档，后续由人工自行收拾。四模型贯穿始终：A = hy4flash，B = qwen4 35b，C = inkling，D = qwen 3.8 27b。下文 tag 名均按 §4.1 自动加 `lzy/<task_id>/` 前缀。七种任务类型共享本步骤链，差异仅在各步提示词。
+任务是一条**单向流水线**：每一环以上一环的交付物为输入，产出本环交付物，就地 commit、git 留痕。任一棒不认可或阻塞，任务即**终止**（`aborted`）并写 `90-report.md`，不自动重试、不进归档，由人工介入。七种任务类型共享"任务书 + 选线"入口，差异仅在投喂的关键词与默认流水线。
 
 ```
-任务书(Ornith) → 方案书(A、B 出双案 → C 融合 → A、B 复核)
-              → 执行(A 执行 → B 审核/修正 → C 复核)
-              → 终审(D 输出) → 任务结束 done
-任一阻塞/不接受 → aborted（不归档）
-任务结束后，用户可手动发起归档（§4.2）
+任务书(Ornith，所有流水线共用输入)
+  ├─ relay：A → B → C → D，任一棒认可即提前交付；D 不认可 → 终止+人工介入
+  └─ race ：A、B 隔离产出 → C 融合 → 打回 A、B 复核，任一不认可 → 终止+人工介入
+任务结束 done → 用户可手动发起归档（§4.2）
 ```
 
-**执行确认与资源获取**：用户点击「生成任务书 / 开始执行」时，前端弹确认框——「将切换/重启所需模型服务并占用推理资源，是否确定进入执行？」；确认才发起流水线，取消则不发起。进入执行后按步骤切换/重启所需模型服务（`qie_ai` 底座切换含整机重启、Ornith 按需启停），**资源获取由重启机制保证，不做事前空闲判定**（原 §9.2.1 已移除）。运行期失败按**可感知边界**处理：Ornith（助手模型）与底座切换（`qie_ai`）由后端直接调用、直接感知——Ornith 启停失败/调用失败/返回 `tool_calls`、底座切换失败 → 前端弹错误，任务按 §7.1 置 `aborted`；A–D 四个流水线模型经 opencode 调用，后端**不直接感知**其背后的模型服务，只处理 opencode 的返回——opencode 报错（会话/请求失败、错误事件、错误码）即视为该步失败 → 前端弹错误，任务置 `aborted`。
+**执行确认与资源获取**：用户点击「生成任务书 / 开始执行」时，前端弹确认框——「将切换/重启所需模型服务并占用推理资源，是否确定进入执行？」；确认才发起流水线，取消则不发起。进入执行后按步骤切换/重启所需模型服务（`qie_ai` 底座切换含整机重启、Ornith 按需启停），**资源获取由重启机制保证，不做事前空闲判定**。运行期失败按**可感知边界**处理：Ornith 与底座切换由后端直接调用、直接感知——启停/调用失败或 `tool_calls` → 前端弹错误，任务置 `aborted`；A–D 经 opencode 调用，后端只处理其返回——opencode 报错即视为该步失败，任务置 `aborted`。
 
-### 步骤 A：任务书
+### 步骤 A：任务书（所有流水线共用）
 
 - **输入**：需求文字 + 附件清单 + 项目目录。
 - **产出**：Ornith 生成任务书 → `01-taskbook.md`（就地写入），打 tag `taskbook-generated`；审核结果写 `01-taskbook-review.md`。
-- **任务书确认**：展示任务书供用户编辑，**编辑即确认，无驳回**；确认后打 tag `taskbook-confirmed`（同一文件的确认版，非 review 产物）并进入步骤 B。
+- **任务书确认**：展示任务书供用户编辑，**编辑即确认，无驳回**；确认后打 tag `taskbook-confirmed`，按任务所选 `pipeline` 进入 relay 或 race。
 - **任务书审核阻塞**：属**模型交互**——Ornith 以结构化提问请求补充信息，前端弹列表框（见 §7.2），用户回答后 Ornith 就地改写并重审；非人工审核阻塞。极端无法继续时终止任务。
 
-### 步骤 B：方案流水线（全部七种任务类型）
+### 步骤 B-relay：接力迭代
 
-1. **A、B 出双方案**：输入 `01-taskbook.md`（确认版），A、B 各自产出 `10-plan-hy4flash.md`、`11-plan-qwen4.md`。
-2. **C 融合**：输入两份方案书，C 审核并产出唯一 `12-plan-merged.md`，判定另写独立短文件 `12-verdict.yaml`（§6）；打 tag `plan-merged`；判定 `divergence: major` 或阻塞则**终止任务**。
-3. **A、B 复核接受度**：输入 `12-plan-merged.md`，A、B 各自产出 `13-confirm-hy4flash.md`、`14-confirm-qwen4.md`；任一不接受则**终止任务**，均接受则打 tag `plan-accepted` 并进入步骤 C。
+任务书依次传给 A → B → C → D。每棒读上一棒交付物，产出自己的版本并给出判定（沿用 §6 `verdict`）：
 
-### 步骤 C：执行流水线
+- `PASS`/`MINOR`（认可）→ 该棒即交付，任务 `done`，后续棒不跑
+- `MAJOR`/`REJECT`/解析失败（不认可）→ 基于上游版本改写自己的版本，传给下一棒
+- D 不认可 → 写 `90-report.md`，任务 `aborted`，人工介入
 
-1. **A 执行**：输入 `12-plan-merged.md` + 代码仓库，A 在任务 worktree 执行并产出 `20-execution.md`；代码改动与产物在同一分支提交，tag `executed`。
-2. **B 审核 / 就地修正**：输入 `20-execution.md` + 其 git diff，B 产出 `21-review-qwen4.md`。
-   - 无问题：直接进入第 3 步。
-   - 有问题：B 就地改写 `20-execution.md` 并提交（信息标注 `revise#N`），保留前后差异供 C 复核。
-3. **C 复核**：输入修正后的 `20-execution.md` + 其 git diff，C 产出 `22-review-inkling.md`，打 tag `review-c-passed`；到位则进入步骤 D，否则写 `90-report.md` **终止任务**。
+产物：`20-relay-A.md` / `21-relay-B.md` / `22-relay-C.md` / `23-relay-D.md`，每棒 commit 并登记 step；打 tag `relay-<role>-passed`。
 
-### 步骤 D：终审流水线
+### 步骤 B-race：AB 赛马
 
-1. **D 终审**：输入 `20-execution.md` + `21-review-qwen4.md` + `22-review-inkling.md` + 全流程 git 历史，D 产出 `30-final-review-27b.md`，打 tag `final-reviewed`。
-2. **终审只是报告输出**：终审产物即最终结果，其 `verdict`（含 PASS/MINOR/MAJOR/REJECT）仅写入报告供人工参考，**不触发任何后续流程**——不终止、不返工、不进入人工评价；终审结构解析失败也不影响任务完成。输出后任务 `done`，归档（交付/合并/推送/释放）是人工发起的独立流程（§4.2）。
-3. **MINOR 待办**：各环节产生的 `MINOR` 建议由终审模型汇总进 `30-final-review-27b.md`，作为最终报告的一部分；不另生成 `90-report.md`。
+1. **A、B 隔离产出**：输入 `01-taskbook.md`（确认版），A、B 互不可见，各自产出 `10-plan-hy4flash.md`、`11-plan-qwen4.md`，打 tag `race-produced`。
+2. **C 裁决融合**：C 对照两份产出判定优劣、识别分歧，产出唯一 `12-plan-merged.md`；判定写独立短文件 `12-verdict.yaml`（§6）；`divergence: major` 或阻塞则**终止任务**。
+3. **打回 A、B 复核**：A、B 各自读融合结果，产出 `13-confirm-hy4flash.md`、`14-confirm-qwen4.md`；**任一不认可即终止+报告+人工介入**，均认可才打 tag `race-accepted`、任务 `done`。
 
 ### 7.1 状态机
 
-`draft`（向导：选目录 → 填设定/附件，提交时建 worktree）→ `taskbook_review`（流水线步骤 A：生成+确认任务书）→ `plan_dual` → `plan_merge` → `plan_confirm` → `execution_A` → `review_B` →（`revise_B` → `review_C`）→ `final_review_D` → `done` / `aborted`。
+`draft`（向导：选目录 → 填设定/附件，提交时建 worktree）→ `taskbook_review`（步骤 A：生成+确认任务书）→ 按 `pipeline` 分叉：
 
-`revise_B` 表示 B 就地改写 `20-execution.md` 的修正轮（产物路径不变）。**终止点**（→ `aborted`）：任务书审核极端阻塞、融合终止、复核不接受、C 复核不通过、步骤 A/B/C 判定解析失败（终审 D 除外）；终止任务不进归档，后续人工自行收拾。**人工断点**：任务书确认（编辑即确认、无驳回）、模型提问（§7.2）。**归档不在状态机内**，由用户手动发起（§4.2）。每步产物与状态落库；**失败不续跑会话，直接在新建会话中重跑该任务**（§8）。
+- relay：`relay_A` → `relay_B` → `relay_C` → `relay_D` → `done`
+- race：`race_produce` → `race_merge` → `race_confirm` → `done`
+
+**终止点**（任一 → `aborted` + `90-report.md`）：任务书审核极端阻塞；relay 任一棒判定阻塞且 D 亦不认可；race 融合阻塞/`divergence: major`/A、B 任一不认可；步骤判定解析失败（任务书审核阶段）。终止任务不进归档，人工介入。**提前完成**：relay 任一棒认可即 `done`。**人工断点**：任务书确认（编辑即确认、无驳回）、模型提问（§7.2）、终止后人工介入。**归档不在状态机内**，由用户手动发起（§4.2）。每步产物与状态落库；**失败不续跑会话，直接在新建会话中重跑该任务**（§8）。
 
 ### 7.2 模型提问对话框与工具请求
 

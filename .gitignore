@@ -7,6 +7,8 @@ sessions/*.md
 .env
 /.zwork
 /audit
+# 审计报告等一次性产物不入库（存 Downloads）
+code-doc-audit-report.html
 # 后端运行时数据（日志、PID、token、SQLite）
 backend/data/
 

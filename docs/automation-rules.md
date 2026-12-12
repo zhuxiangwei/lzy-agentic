@@ -76,7 +76,7 @@
 | `task_title` | TEXT | 生成任务的标题模板（支持占位符） |
 | `task_type` | TEXT | 生成任务的类型（取 `TASK_TYPES`） |
 | `task_cwd` | TEXT | 生成任务的工作目录（**必填**，走现有校验；缺失则规则校验不通过） |
-| `pipeline` | TEXT | `relay` / `race`。**必填**，表单默认按 `task_type` 带出（见 [pipelines §5.1](pipelines.md)），可改 |
+| `pipeline` | TEXT | `relay` / `race`。**必填**，表单默认按 `task_type` 带出（见 [pipelines §6.1](pipelines.md)），可改 |
 | `prompt_template` | TEXT | 生成任务 `request_text` 的模板（占位符：`{{now}}` / `{{rule_name}}` / `{{run_count}}` / `{{next_run_at}}`） |
 | `last_task_id` | TEXT | 最近一次生成的任务 ID（追溯用） |
 | `last_trigger_kind` | TEXT | `scheduled` / `manual`（区分最后一次是条件触发还是人工触发） |
@@ -177,7 +177,7 @@
 
 - 条件类型只做 `once` / `fixed_count` / `forever`，其余候选条件仅登记不实现
 - 规则不触发任务执行，只生成 draft 任务；手动触发不计入次数
-- 圆桌会议流水线不在本期范围（需求登记于 [pipelines §3.3](pipelines.md)）
+- 圆桌会议流水线不在本期范围（需求登记于 [pipelines §4.3](pipelines.md)）
 - 保险柜按原设计保持占位，**不接入 AI 流水线**（敏感信息不过 AI）
 - 工具登记浏览与任务附件浏览仅为**只读选择**（选文件/目录），无创建/复制/写入、无右键菜单与快捷键；附件可多选、工具路径单选
 
