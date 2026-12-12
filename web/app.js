@@ -610,7 +610,7 @@
   function openTaskbookConfirm(taskId) {
     var h = modalHead("TASKBOOK / CONFIRM", "任务书确认");
     h += '<div class="modal-body"><div class="inline-note"><span>i</span><span>可就地修改任务书；确认后进入方案流水线，编辑即确认无驳回。</span></div>' +
-      '<textarea id="taskbook-edit" spellcheck="false" style="width:100%;min-height:52vh;margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:9px;background:rgba(4,8,20,0.6);color:var(--muted);font-family:var(--mono);font-size:11px;line-height:1.6;resize:vertical">加载中…</textarea></div>' +
+      '<textarea id="taskbook-edit" class="taskbook-editor" spellcheck="false">加载中…</textarea></div>' +
       '<div class="modal-foot"><button class="btn" data-action="modal-close">取消</button>' +
       '<button class="btn btn-primary" data-action="confirm-taskbook-apply" data-id="' + esc(taskId || "") + '">确认，立即执行</button></div>';
     openModal(h);

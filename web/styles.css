@@ -235,6 +235,8 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .detail-meta { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 12px; font-size: 11px; color: var(--muted); }
 .detail-meta code { font-family: var(--mono); color: var(--cyan); background: rgba(111, 216, 234,0.07); padding: 2px 7px; border-radius: 4px; }
 .pipeline { display: flex; align-items: flex-start; margin: 8px 0 18px; padding: 18px; }
+/* 禁用 resize：浏览器默认手柄在深色主题下呈白斑，与界面不协调；高度固定 52vh 已够用 */
+.taskbook-editor { width: 100%; height: 52vh; margin-top: 14px; padding: 14px; border: 1px solid var(--line); border-radius: 9px; background: rgba(4,8,20,0.6); color: var(--muted); font-family: var(--mono); font-size: 11px; line-height: 1.6; resize: none; }
 .stage-track { display: flex; align-items: flex-start; width: 100%; }
 .stage { position: relative; flex: 1; text-align: center; min-width: 0; }
 .stage:not(:last-child)::after { content: ""; position: absolute; top: 10px; left: 50%; width: 100%; height: 1px; background: var(--line); z-index: 0; }
