@@ -1,6 +1,6 @@
 # 自定义浏览器壳选型调研
 
-> 状态：已纳入 `docs/v4-design.md`，本文保留选型依据
+> 状态：已纳入 `../v4-design.md`，本文保留选型依据
 > 日期：2026-12-10
 > 背景：用户同意引入 Windows 侧前端二进制，但要求浏览器内核可跨 Windows / Linux / macOS 打包；重点解决误关闭与二次确认。
 > 结论：**采用 Tauri 2**；备选 Wails 3；不采用 Electron / Neutralinojs / pywebview。

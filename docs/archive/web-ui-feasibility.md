@@ -1,6 +1,6 @@
 # Web UI 架构
 
-> 状态：方案已采纳，实现细节见权威文档 `docs/v4-design.md`
+> 状态：方案已采纳，实现细节见权威文档 `../v4-design.md`
 > 目标：WSL 运行主体服务，Windows 浏览器/Shell 访问 Web 系统操作任务
 
 ---
@@ -94,7 +94,7 @@ WSL 后端服务（Python FastAPI + uvicorn）
 
 - 网页层 `beforeunload` 弹二次确认（通用文案，拦不住任务管理器/关机）。
 - 后端状态每步落库，WS 断开只视为"前端离线"，不终止任务；重开页面回放状态。
-- 自定义浏览器壳采用 Tauri 2（Windows WebView2 已装 158.0.4370.61）：无边框皮肤、隐藏创建、页面就绪后最大化显示；页面内自绘窗口控制（最小化 / 最大化还原 / 退出），退出二次确认。详见 `docs/browser-shell-research.md`。
+- 自定义浏览器壳采用 Tauri 2（Windows WebView2 已装 158.0.4370.61）：无边框皮肤、隐藏创建、页面就绪后最大化显示；页面内自绘窗口控制（最小化 / 最大化还原 / 退出），退出二次确认。详见 `browser-shell-research.md`。
 
 ---
 

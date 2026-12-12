@@ -32,10 +32,11 @@
 - [v4 总设计](docs/v4-design.md) — 唯一权威实现设计
 - [平台架构](docs/platform-architecture.md) — 顶层定位：四层结构、能力边界、自举闭环、产物契约
 - [流水线抽象](docs/pipelines.md) — 接力迭代 / AB 赛马 / 圆桌会议，用户可选
-- [自动化规则引擎设计](docs/automation-rules-design.md) — 条件触发 → 生成不启动的任务；§5 含档案库设计
+- [自动化规则引擎设计](docs/automation-rules.md) — 条件触发 → 生成不启动的任务
+- [档案库模块设计](docs/archive-module.md) — 骨架（导入/构建/产物容器）+ AI 产物内容
 - [工具箱模块](docs/infrastructure-module.md) — 登记、检测、维护、清理（模块内部沿用 `infra` 命名）
-- [Web UI 架构](docs/web-ui-feasibility.md) — 方案依据
-- [浏览器壳选型](docs/browser-shell-research.md) — Tauri 2 选型依据
+- [Web UI 架构](docs/archive/web-ui-feasibility.md) — 方案依据（存档）
+- [浏览器壳选型](docs/archive/browser-shell-research.md) — Tauri 2 选型依据（存档）
 - [Shell 构建与对接契约](docs/gui-shell.md) — 构建、图标、桥接契约
 
 ## 仓库
