@@ -586,6 +586,24 @@
       });
   }
 
+  function openTaskbookConfirm(taskId) {
+    var h = modalHead("TASKBOOK / CONFIRM", "任务书确认");
+    h += '<div class="modal-body"><div class="inline-note"><span>i</span><span>可就地修改任务书；确认后进入方案流水线，编辑即确认无驳回。</span></div>' +
+      '<textarea id="taskbook-edit" spellcheck="false" style="width:100%;min-height:52vh;margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:9px;background:rgba(4,8,20,0.6);color:var(--muted);font-family:var(--mono);font-size:11px;line-height:1.6;resize:vertical">加载中…</textarea></div>' +
+      '<div class="modal-foot"><button class="btn" data-action="modal-close">取消</button>' +
+      '<button class="btn btn-primary" data-action="confirm-taskbook-apply" data-id="' + esc(taskId || "") + '">确认并进入方案流水线</button></div>';
+    openModal(h);
+    API.fetch("/api/tasks/" + encodeURIComponent(taskId) + "/artifact?name=01-taskbook.md")
+      .then(function (d) {
+        var el = document.getElementById("taskbook-edit");
+        if (el) el.value = d.content || "";
+      })
+      .catch(function (err) {
+        var el = document.getElementById("taskbook-edit");
+        if (el) el.value = "读取任务书失败：" + err.message;
+      });
+  }
+
   function openArchive() {
     var h = modalHead("ARCHIVE / MANUAL FLOW", "归档任务");
     h += '<div class="modal-body"><div class="inline-note warning-note"><span>!</span><span>归档不是自动流程。点击确认后按序执行，合并冲突由发起人自行处理。</span></div>' +
@@ -811,11 +829,19 @@
           .catch(function (err) { toast("触发失败：" + err.message, "error"); });
         break;
       case "confirm-taskbook":
-        toast("已确认任务书，进入方案流水线（B）");
-        if (API.ws && API.ws.readyState === 1) {
-          API.ws.send(JSON.stringify({ type: "control", action: "confirm_taskbook", task_id: state.taskView, payload: {} }));
-        }
-        setTimeout(refreshDetail, 1200);
+        openTaskbookConfirm(el.dataset.id || state.taskView);
+        break;
+      case "confirm-taskbook-apply":
+        (function (id) {
+          var ta = document.getElementById("taskbook-edit");
+          var edited = ta ? ta.value : "";
+          toast("已确认任务书，进入方案流水线（B）");
+          closeModal();
+          if (API.ws && API.ws.readyState === 1) {
+            API.ws.send(JSON.stringify({ type: "control", action: "confirm_taskbook", task_id: id, payload: { edited: edited } }));
+          }
+          setTimeout(refreshDetail, 1200);
+        })(el.dataset.id || state.taskView);
         break;
       case "abort-task":
         sendControl("abort", state.taskView, { note: "人工终止" }, "已请求终止：任务进入 aborted，不自动重试");

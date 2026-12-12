@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import signal
@@ -53,6 +54,7 @@ async def auth_middleware(request: Request, call_next):
 @app.on_event("startup")
 async def _startup() -> None:
     init_db()
+    hub.bind_loop(asyncio.get_running_loop())
 
 
 # ── 数据模型 ─────────────────────────────────────────────────

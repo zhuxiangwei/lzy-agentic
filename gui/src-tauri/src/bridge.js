@@ -59,10 +59,17 @@
       try { invoke("close_ui"); } catch (e) {}
     }
 
-    // 退出并停止后端：请求后端优雅停止，无论成败都关窗。
+    // 退出并停止后端：从 URL 取 token，等请求返回后再关窗；无论成败都关窗。
     function closeAndStop() {
-      try { fetch("/api/shutdown", { method: "POST" }); } catch (e) {}
-      closeUi();
+      var token = "";
+      try {
+        token = new URLSearchParams(location.search).get("token") || "";
+      } catch (e) {}
+      var opts = { method: "POST" };
+      if (token) opts.headers = { "X-LZY-Token": token };
+      var req;
+      try { req = fetch("/api/shutdown", opts); } catch (e) { closeUi(); return; }
+      Promise.resolve(req).then(closeUi, closeUi);
     }
 
     function closeModalMaybe() {
