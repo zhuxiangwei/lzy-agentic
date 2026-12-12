@@ -12,7 +12,7 @@ import time
 from typing import Any
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -397,11 +397,3 @@ app.mount("/modules", _ModuleStaticFiles(directory=str(settings.modules_root),
 # ── 静态托管（放最后，避免覆盖 /api 与 /ws）──────────────────
 if settings.web_dir.exists():
     app.mount("/", StaticFiles(directory=str(settings.web_dir), html=True), name="web")
-
-
-@app.get("/favicon.ico")
-async def favicon() -> FileResponse:
-    icon = settings.web_dir / "favicon.ico"
-    if icon.exists():
-        return FileResponse(icon)
-    raise HTTPException(status_code=404)
