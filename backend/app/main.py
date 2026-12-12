@@ -296,10 +296,16 @@ async def infra_import(body: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.get("/api/fs/browse")
-async def fs_browse(path: str | None = None) -> dict[str, Any]:
-    """文件选择器：列目录（§8）。"""
+async def fs_browse(path: str | None = None, scope: str = "attachment") -> dict[str, Any]:
+    """文件选择器：只读列目录（§8/§10）。
+
+    scope=attachment：个人目录（任务附件/工作目录）；
+    scope=tool：Windows 固定磁盘 + WSL PATH（登记工具路径）。
+    """
+    if scope not in ("attachment", "tool"):
+        raise HTTPException(status_code=400, detail="scope 必须是 attachment 或 tool")
     try:
-        return infra.browse(path)
+        return infra.browse(path, scope=scope)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 

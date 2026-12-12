@@ -362,17 +362,65 @@ def _is_allowed(path: "Path", roots: list["Path"]) -> bool:
     return False
 
 
-def browse(path: str | None = None) -> dict[str, Any]:
-    """列目录（文件选择器）：单层条目，供向导选工作目录与附件。
+# 工具登记浏览的固定磁盘根缓存（PowerShell 调用较慢，缓存 5 分钟）
+_TOOL_ROOTS_CACHE: tuple[float, list["Path"]] = (0.0, [])
 
-    只允许浏览 $HOME 与 %USERPROFILE% 及其子目录（§3.1）。
+
+def _tool_roots() -> list["Path"]:
+    """工具登记浏览根：Windows 固定磁盘（非移动/网络/光盘）+ WSL PATH 中的目录。
+
+    固定磁盘经 PowerShell Win32_LogicalDisk DriveType=3 判定，排除 USB(2)/
+    网络(4)/光盘(5)。WSL 侧 C:\\ 映射为 /mnt/c。结果缓存 5 分钟（§3.1）。
     """
-    roots = _allowed_roots()
+    import time as _time
+
+    global _TOOL_ROOTS_CACHE
+    cached_at, cached = _TOOL_ROOTS_CACHE
+    if cached and (_time.monotonic() - cached_at) < 300:
+        return cached
+    roots: list[Path] = []
+    ps = shutil.which("powershell.exe") or "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
+    if Path(ps).exists():
+        cmd = ("Get-CimInstance Win32_LogicalDisk | "
+               "Where-Object {$_.DriveType -eq 3} | "
+               "Select-Object -ExpandProperty DeviceID")
+        try:
+            r = subprocess.run([ps, "-NoProfile", "-NonInteractive", "-Command", cmd],
+                               capture_output=True, text=True, timeout=30)
+            for line in (r.stdout or "").splitlines():
+                letter = line.strip().rstrip(":\\").upper()
+                if len(letter) == 1 and letter.isalpha():
+                    p = Path(f"/mnt/{letter.lower()}")
+                    if p.is_dir():
+                        roots.append(p)
+        except (subprocess.SubprocessError, OSError):
+            pass
+    # WSL PATH 中的原生目录（可执行文件所在，如 /usr/bin、/opt/...）
+    for entry in os.environ.get("PATH", "").split(":"):
+        if not entry.startswith("/"):
+            continue
+        p = Path(entry).resolve(strict=False)
+        if p.is_dir() and p not in roots:
+            roots.append(p)
+    if not roots:  # 兜底：至少给个人目录，避免完全打不开
+        roots = _allowed_roots()
+    _TOOL_ROOTS_CACHE = (_time.monotonic(), roots)
+    return roots
+
+
+def browse(path: str | None = None, scope: str = "attachment") -> dict[str, Any]:
+    """列目录（文件选择器）：单层条目，供向导选附件/工具登记选路径。
+
+    scope=attachment（默认）：只允许 $HOME 与 %USERPROFILE%（§3.1）。
+    scope=tool：Windows 固定磁盘 + WSL PATH 目录（§10 登记工具用）。
+    本接口只读——只有列目录能力，无创建/复制/写入。
+    """
+    roots = _tool_roots() if scope == "tool" else _allowed_roots()
     root = Path(path).expanduser() if path else roots[0]
     if not root.is_dir():
         raise ValueError(f"不是目录: {root}")
     if not _is_allowed(root, roots):
-        raise ValueError(f"只允许访问个人目录（{', '.join(str(r) for r in roots)}）")
+        raise ValueError(f"路径不在允许范围内（{', '.join(str(r) for r in roots)}）")
     entries = []
     for child in sorted(root.iterdir(), key=lambda p: (p.is_file(), p.name.lower())):
         # 指向允许范围外的符号链接不列出

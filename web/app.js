@@ -105,6 +105,93 @@
     });
   }
 
+  // ── 通用只读文件选择器（任务附件用 attachment / 工具登记用 tool）──
+  // 只有"列目录 + 选文件/目录"能力：无创建/复制/写入、无右键菜单、无导航快捷键。
+  var picker = null;
+
+  function openFsPicker(scope, multi, onPicked) {
+    picker = {
+      scope: scope || "attachment", multi: !!multi, onPicked: onPicked,
+      path: "", parent: null, roots: [], entries: [],
+      loading: false, error: "", selected: []
+    };
+    renderFsPicker();
+    browsePicker(null);
+  }
+
+  function browsePicker(path) {
+    if (!picker) return;
+    picker.loading = true; picker.error = "";
+    renderFsPicker();
+    var q = "?scope=" + encodeURIComponent(picker.scope) + (path ? "&path=" + encodeURIComponent(path) : "");
+    return API.fetch("/api/fs/browse" + q).then(function (d) {
+      if (!picker) return;
+      picker.loading = false;
+      picker.path = d.path || path || "";
+      picker.roots = d.roots || [];
+      picker.entries = d.entries || [];
+      var p = picker.path.replace(/\/+$/, "");
+      var ix = p.lastIndexOf("/");
+      picker.parent = ix > 0 ? p.slice(0, ix) : (p ? "/" : null);
+      renderFsPicker();
+    }).catch(function (err) {
+      if (!picker) return;
+      picker.loading = false;
+      picker.error = "读取目录失败：" + err.message;
+      renderFsPicker();
+    });
+  }
+
+  function renderFsPicker() {
+    if (!picker) return;
+    var h = modalHead("FILE PICKER / " + picker.scope.toUpperCase(),
+      picker.multi ? "选择附件（可多选）" : "选择路径（单选）");
+    h += '<div class="modal-body"><div class="picker-nav">';
+    (picker.roots || []).forEach(function (r) {
+      h += '<button class="btn btn-sm" data-action="picker-goto" data-path="' + esc(r) + '">' + esc(r) + "</button>";
+    });
+    h += "</div>";
+    h += '<div class="picker-path"><button class="btn btn-sm" data-action="picker-up"' + (picker.parent ? "" : " disabled") + ">↑ 上级</button>" +
+      '<code>' + esc(picker.path || "…") + "</code>" +
+      '<button class="btn btn-sm" data-action="picker-pick-current"' + (picker.selected.indexOf(picker.path) >= 0 ? " disabled" : "") + '>选当前目录</button></div>';
+    h += '<div class="fs-list picker-list">';
+    if (picker.loading) {
+      h += '<div class="fs-row"><span class="fs-meta"><span class="spin"></span> 加载中…</span></div>';
+    } else if (picker.error) {
+      h += '<div class="fs-row"><span class="fs-meta" style="color:#e07a5f">' + esc(picker.error) + "</span></div>";
+    } else if (!picker.entries.length) {
+      h += '<div class="fs-row"><span class="fs-meta">空目录</span></div>';
+    } else {
+      picker.entries.forEach(function (f) {
+        var picked = picker.selected.indexOf(f.path) >= 0;
+        var isDir = f.kind === "dir";
+        h += '<div class="fs-row' + (picked ? " is-picked" : "") + '" data-action="' + (isDir ? "picker-goto" : "picker-select") + '" data-path="' + esc(f.path) + '">' +
+          '<span class="fs-kind">' + (isDir ? "D" : "F") + '</span><span class="fs-name">' + esc(f.name) + "</span>" +
+          '<span class="fs-meta">' + esc(f.meta || "") + "</span>" +
+          (picked ? '<span class="fs-check">已选 ✓</span>' : "") + "</div>";
+      });
+    }
+    h += "</div>";
+    h += '<div class="picked-list">' + (picker.selected.length
+      ? picker.selected.map(function (p, i) {
+          return '<span class="picked-item' + (i === 0 && !picker.multi ? " primary" : "") + '">' + esc(p) +
+            '<button data-action="picker-remove" data-path="' + esc(p) + '" aria-label="移除">×</button></span>';
+        }).join("")
+      : '<span class="field-hint">尚未选择（点文件选中，点目录进入）</span>') + "</div></div>";
+    h += '<div class="modal-foot"><button class="btn" data-action="picker-cancel">取消</button>' +
+      '<button class="btn btn-primary" data-action="picker-confirm"' + (picker.selected.length ? "" : " disabled") + ">确定</button></div>";
+    openModal(h);
+  }
+
+  function pickerToggle(path) {
+    if (!picker) return;
+    var ix = picker.selected.indexOf(path);
+    if (ix >= 0) picker.selected.splice(ix, 1);
+    else if (picker.multi) picker.selected.push(path);
+    else picker.selected = [path];
+    renderFsPicker();
+  }
+
   var CATEGORIES = ["全部", "开发环境", "网络", "工具软件", "调试和日志", "自动测试", "浏览器", "办公套件", "图像处理", "三维建模", "游戏引擎", "音视频"];
 
   var tools = [];
@@ -955,6 +1042,28 @@
         break;
       case "fs-goto": browse(el.dataset.path); break;
       case "fs-up": if (fs.parent) browse(fs.parent); break;
+      case "tool-pick-path":
+        openFsPicker("tool", false, function (path) {
+          var el2 = document.getElementById("tool-path");
+          if (el2) { el2.value = path; el2.focus(); }
+        });
+        break;
+      case "picker-goto": browsePicker(el.dataset.path); break;
+      case "picker-up": if (picker && picker.parent) browsePicker(picker.parent); break;
+      case "picker-select": pickerToggle(el.dataset.path); break;
+      case "picker-pick-current": if (picker && picker.path) pickerToggle(picker.path); break;
+      case "picker-remove":
+        if (picker) { var ri = picker.selected.indexOf(el.dataset.path); if (ri >= 0) picker.selected.splice(ri, 1); renderFsPicker(); }
+        break;
+      case "picker-cancel": picker = null; closeModal(); break;
+      case "picker-confirm":
+        if (picker && picker.selected.length) {
+          var picked = picker.selected.slice();
+          var cb = picker.onPicked;
+          picker = null; closeModal();
+          if (cb) cb(picked[0]);
+        }
+        break;
       case "fs-noop": break;
       case "wiz-remove-dir":
         state.wizard.dirs = state.wizard.dirs.filter(function (x) { return x !== el.dataset.path; });
