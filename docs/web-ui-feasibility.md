@@ -1,15 +1,7 @@
-# Web UI 架构可行性调研
+# Web UI 架构
 
-> 日期：2026-12-10
-> 状态：已纳入 `docs/v4-design.md`，本文保留调研依据
-> **已被 v4 推翻的旧结论（正文已就地标注，定稿一律以 v4 为准）**：白名单可配置（§1）、URL 下载缓存（§2）、HTTP 上传副本（§1/§3）、控制命令含续跑/人工裁决（§3）、Ornith 未配置即退出（§5）、启动自检含引擎端点/推理机空闲/小模型/Ornith 预检（§5，2026-12-12 需求变更后自检仅两项）
-> 目标：WSL 运行主体服务，Windows 浏览器访问 Web 系统操作任务，不再在 WSL 做 Tkinter 界面
-
----
-
-## 结论
-
-**可行，且比 WSLg 桌面 UI 更合适。** 核心流程以最新版 `docs/v4-design.md` 为准；Web 化只替换 UI 层：从 Tkinter 换成浏览器前端 + 后端 HTTP/WebSocket 服务，状态机、MD 产物和模型调度规则不用因 UI 改变。
+> 状态：方案已采纳，实现细节见权威文档 `docs/v4-design.md`
+> 目标：WSL 运行主体服务，Windows 浏览器/Shell 访问 Web 系统操作任务
 
 ---
 
@@ -17,161 +9,96 @@
 
 | 项 | 结果 |
 |---|---|
-| Windows 访问 WSL 服务 | 成功。Windows `curl http://127.0.0.1:49374/api/info` 返回 401 |
-| WSL 网络模式 | 当前 NAT 模式即可，`localhost` 端口转发已自动生效，无需镜像网络或 portproxy |
-| systemd | `/etc/wsl.conf` 中 `systemd=true`，用户级 systemd 状态为 `running` |
-| Python | 3.14.4；`pip 25.1.1` 可用 |
-| Python Web 库 | 无 FastAPI / Flask / aiohttp；有 `jinja2`、`websockets` |
-| `cgi` 模块 | Python 3.14 已移除，不能依赖它解析 multipart 上传 |
-| Node | Node 22 / npm 9 可用，但不建议把主体逻辑迁到 Node |
-| 资源 | WSL 配置 8 CPU / 20GB 内存，足够跑单任务串行流水线 |
+| Windows 访问 WSL 服务 | `127.0.0.1:49374` 转发生效（opencode 返回 401） |
+| WSL 网络模式 | NAT 模式即可，localhost 端口转发自动生效，无需镜像网络或 portproxy |
+| WSL | Python 3.14.4、pip 25.1.1；有 `jinja2`、`websockets`，无 FastAPI/Flask/aiohttp；Node 22 / npm 9 |
+| 资源 | 8 CPU / 20GB 内存，足够单任务串行流水线 |
 
 ---
 
 ## 目标架构
 
 ```
-Windows 浏览器
-    │  http://127.0.0.1:<port>
+Windows 侧 Tauri Shell（系统 WebView2）
+    │  http://127.0.0.1:<port>?token=<token>
     ▼
-WSL 后端服务（Python）
-    ├─ 静态前端 HTML/JS
-    ├─ HTTP：任务 CRUD / 文件选择器 / URL 登记
+WSL 后端服务（Python FastAPI + uvicorn）
+    ├─ HTTP：任务/基础设施 CRUD、文件选择器、URL 登记、静态页
     ├─ WebSocket（主通道）：实时事件 + 控制命令
     ├─ File Explorer：基于 Linux 路径的只读目录/文件浏览
     ├─ 状态机 + MD 产物 + git 痕迹数据库
     └─ 模型适配层
-         ├─ qie-ai：只切换底座（llamacpp / strata hy4 / strata inkling；ComfyUI 短剧业务暂不纳入）
+         ├─ qie-ai：只切换底座（llamacpp / strata hy4 / strata inkling）
          ├─ opencode：内外网双 provider（lan-llm / wan-llm）+ providerID/modelID 指定模型
          └─ Windows 部署：Ornith（按需启停）
 ```
 
-模型分工：`qie_ai` 只负责粗粒度切换推理底座；四个具体模型在 opencode 中有内外两套平行 provider——`lan-llm`（内网）/ `wan-llm`（外网），模型名后半段相同，provider 前缀由全局设定「引擎」决定，详见权威文档 `docs/v4-design.md` §5、§2.1。两个 Qwen 模型走 `llamacpp` 底座，Hy4 与 Inkling 分别走 `strata hy4` / `strata inkling`。调用时直接指定模型标识，不在业务代码里重复造模型名。
+`qie_ai` 只切底座；具体模型在 opencode 中有内外两套平行 provider，模型名后半段相同，provider 前缀由全局设定「引擎」决定（v4 §2.1/§5）。两个 Qwen 走 `llamacpp`，Hy4 与 Inkling 分别走 `strata hy4` / `strata inkling`。
 
 ---
 
-## 相比 WSLg UI 的优势
+## 路径与文件选择
 
-1. **浏览器原生体验**：图片、视频、MD 报告可以直接在页面预览，比 Tkinter 好得多。
-2. **不依赖 WSLg**：少一层图形兼容，窗口管理、中文输入、剪贴板都由浏览器和 Windows 处理。
-3. **进度可视化更自然**：长链路多模型流程用 WebSocket/SSE 推送日志和步骤状态，前端无需轮询重绘。
-4. **按需启动**：命令启动后端、自动打开浏览器，不做系统常驻；启动前做环境自检，避免模型忙时误入。
-5. **核心流程按最新版落地**：MD 中间产物、任务书双重生成/审核、详细方案、执行审核、27b 最终审核和人工介入都可直接映射到 Web 界面。
+后端提供只读 File Explorer：`GET /api/fs/browse?path=...`，前端做路径面包屑、目录树、多选。
+
+- 访问范围写死为个人目录两根：WSL `$HOME` 与 Windows `%USERPROFILE%`（`/mnt/c/Users/<user>`）；不做白名单配置；`resolve` 后按前缀比较，`..` 与符号链接逃逸被挡。
+- 向导第 2 步必须选择项目文件夹作工作目录，取第一个选中目录，其余为只读参考；未选则阻止下一步。
+- `task.cwd` = 用户选定的项目文件夹（opencode 工作目录）；后端存储目录只放内部会话/产物/报告，永远不作为工作目录。
+- 全部用 Linux 绝对路径传递，不复制项目目录。
 
 ---
 
-## 需要重点解决的差异点
+## 附件通道
 
-### 1. 路径与文件选择（采纳后端 File Explorer）
+- 不做文件上传，不设大小上限。
+- 附件只通过三种方式加入：文件管理器多选文件、多选目录、粘贴多个 URL。
+- 本地文件/目录传绝对路径并写入 `inputs/manifest.md`；URL 原样登记进 `manifest.md`（类型/地址/备注），后端不下载正文，不引入二手内容。
+- 依赖只需 `fastapi + uvicorn`，用户级全局安装（`pip install --user`）。
 
-浏览器 `<input type="file" webkitdirectory>` 只能上传文件内容，拿不到 Linux 绝对路径作为 opencode 的 `cwd`。用户提出由后端提供文件/目录选择器，**这个方案采纳**。
+---
 
-设计要点：
+## 实时通信
 
-- 后端提供只读端点 `GET /api/fs/browse?path=...`，返回目录项、类型、大小、修改时间。
-- 路径白名单：默认允许 `/home/zxw`、`/mnt/c/Users/zxw/Documents`、`/mnt/c/Users/zxw/Downloads`、`/tmp`，可配置；禁止 `..` 与符号链接逃逸。**【已推翻】**v4 §3.1 定稿：仅个人目录两根（WSL `$HOME` + `/mnt/c/Users/<user>`），写死不可配置。
-- 前端做一个选择器弹窗：路径面包屑、目录树、搜索、多选目录、多选文件。
-- 向导第 2 步：**必须**选择任务的项目文件夹作为工作目录，取第一个选中目录；其余作为只读参考目录。未选择时阻止进入下一步并提示，不允许留空。
-- 严格区分：`task.cwd` = 用户选定的项目文件夹（opencode 工作目录）；后端存储目录 = 内部会话/产物/报告目录，永远不作为工作目录，避免混乱。
-- 全部用 Linux 绝对路径传递，不复制项目目录；MD 产物放后端存储目录，opencode 只拿任务书路径、在 `task.cwd` 内工作。
-- 向导第 4 步：附件优先传路径；只有不在白名单内或用户主动选择“上传副本”时才走 HTTP 上传。**【已推翻】**v4 §3.1 定稿：不做文件上传，附件仅本地路径与 URL 登记。
+- 后台单任务 worker，HTTP 请求不同步等待模型跑完。
+- WebSocket 推实时事件：步骤开始/结束、当前模型、产物路径、判定结论、错误、模型提问列表框、终止通知；控制命令：确认任务书、提问回答、终止、发起归档。失败不续跑、无人工裁决。
+- HTTP 只承担 CRUD、静态页、文件选择器查询、URL 登记；无文件上传端点。
+- 事件结构 `{type, task_id, step, model, level, message, artifact, verdict, ts}`；状态每步落库，页面刷新后重连回放。
 
-### 2. 附件通道（无文件上传）
+---
 
-- **不提供文件上传功能，不设大小上限**。
-- 附件只通过三种方式加入：内置文件管理器多选文件、多选目录、粘贴多个 URL。
-- 本地文件/目录传 Linux 绝对路径并写入 `inputs/manifest.md`；URL 以字符串登记，任务执行前按需下载到后端缓存并记录来源，失败转人工。**【已推翻·B1 根因】**v4 §3.1 定稿：URL 原样登记进 `manifest.md`，后端不下载正文、不引入二手内容；前端向导文案曾原样沿用本句（web/app.js），不得据此实现下载。
-- 依赖只需 `fastapi + uvicorn`，用户级全局安装（`pip install --user`），不装 `python-multipart`。
+## 安全与端口
 
-### 3. 实时通信（以 WebSocket 为主）
+- 只绑定 `127.0.0.1`，不监听 `0.0.0.0`。
+- token 必填：URL 参数传入，HTTP/WS 校验；静态页与根路径豁免（页面本身无敏感数据）。
+- 端口默认 `8765`，避开 49374 / 8090 / 8094。
+- 未来经 SSH 隧道 + nginx 反代发布公网，TLS 由 nginx 终止，后端仍只监听本地并保留 token 校验。
 
-- 后端使用后台单任务 worker，HTTP 请求不同步等待模型跑完。
-- **主通道用 WebSocket**：步骤开始/结束、当前模型、产物路径、判定结论、错误、人工介入请求都通过 WS 推送。
-- 控制命令也走 WS：确认任务书、续跑、终止、人工裁决回复。**【已推翻】**v4 §8 定稿：确认任务书、提问回答、终止、发起归档；失败不续跑、无人工裁决。
-- HTTP 只承担 CRUD、静态页面、文件选择器查询和上传这类请求-响应式操作。**【已推翻】**无文件上传端点（v4 §8.2）。
-- 事件统一结构：`{type, task_id, step, model, level, message, artifact, verdict, ts}`，前端据此增量更新任务列表和时间线。
-- 任务状态每步落库，页面刷新后重新建立 WS 连接并回放当前状态。
+---
 
-### 4. 安全与端口
+## 服务生命周期与自检
 
-- 服务只绑定 `127.0.0.1`，不监听 `0.0.0.0`，避免局域网暴露。
-- **token 必填**：启动时生成或从配置读取，浏览器首次访问必须输入；HTTP 和 WebSocket 全部校验。
-- 未来用 SSH 隧道 + nginx 反向代理发布公网，TLS 由 nginx 终止，后端仍只监听本地并保留 token 校验。
-- 端口固定（如 `8765`），避免与 opencode 49374、llama 8090、Ornith 8094 冲突。
+`start.sh` 手动执行：环境自检 → 后台持久化启动后端（日志写文件）→ 轮询端口就绪 → 拉起 Tauri Shell（或浏览器兜底）访问 `http://127.0.0.1:<port>?token=<token>`。关闭终端不影响后端；停止须显式操作。
 
-### 5. 服务生命周期（改为命令启动，不做系统常驻）
-
-提供 `start.sh`，由用户在 WSL 终端手动执行：
-
-1. **环境自检**：qie-ai 底座就绪、所选引擎（lan-llm/wan-llm）端点可达、推理机空闲（两路叠加）、小模型、Ornith 启停命令；不满足则打印中文提示并直接退出，不启动服务、不开浏览器。**【已推翻】**2026-12-12 定稿：自检仅两项（qie-ai 可用、opencode serve 正常）；空闲判定移除，改为执行前用户确认（v4 §7/§9.2）。
-2. **启动后端**：后台持久化启动服务（不随终端关闭），日志写文件。
-3. **等待就绪**：轮询本地端口，确认服务可访问。
-4. **打开前端**：从 WSL 调起 Windows 上的 Tauri Shell（或普通浏览器兜底）访问 `http://127.0.0.1:<port>?token=<token>`。
-5. **停止**：关闭终端不影响后端；停止须显式操作（Shell 的"退出并停止后端"或命令行）；前端断开不丢失任务状态，重启后可恢复（澄清：仅指断线重连后的状态回放；流水线失败不续跑，见 v4 §7.1/§8）。
-
-自检项目：
+启动自检仅两项：
 
 | 检查项 | 方法 | 不通过处理 |
 |---|---|---|
-| qie-ai 底座就绪 | `qie_ai status`：解析 `conflicts`、`ports.8080`、`units.*.active`，只判断底座就绪、不判断忙闲 | 有冲突或端口/单元异常 → 提示退出 |
-| 全局网络设定可达 | 按 `opencode.network` 探活所选 provider 端点（内网 `192.168.3.123:8080` / 外网 `dashenzhiyan.com:443`），外网注意隧道假活 | 所选网络不可达 → 提示换网络或退出 |
-| 推理机空闲 | 两路叠加（opencode 运行中会话经 SDK + 推理机物理状态经 SSH 读 faex1 的 `gpu_busy_percent` 连续采样），不用 `qie_ai status`；详见 `v4-design.md` §9.2.1。**【口径更新】**定稿为 opencode HTTP API（与 SDK 等价语义，v4 §8/§9.2.1） | 任一判忙或判定失败 → 提示退出 |
-| Windows 侧 Ornith | 只校验启停命令已配置，不要求当前运行（按需启停） | 未配置 → 提示退出。**【已推翻】**v4 §9.2 定稿为「未配置 → 人工介入」 |
+| qie-ai 可用 | `qie_ai status` 能返回 JSON（助手 `:8099` 可达），不解析忙闲/单元细节 | 中文提示并退出 |
+| opencode serve 正常 | `49374` 带鉴权探活（裸 HTTP 401 属预期）；未运行则先拉起 | 拉起失败 → 退出 |
 
-> **【整表已取代】**2026-12-12 需求变更后，v4 §9.2 自检仅两项（qie-ai 可用、opencode serve 正常）；引擎端点/推理机空闲/小模型/Ornith 预检全部移除，空闲判定改为执行前用户确认（v4 §7）。
-
-### 6. 浏览器误关闭的应对
-
-- **网页层**：用 `beforeunload` 在关闭/刷新时弹二次确认。注意浏览器只显示通用文案，不能自定义提示语；任务管理器结束进程、系统关机等场景拦不住。
-- **后端层**：任务状态与 MD 产物每步落库，WebSocket 断开只视为“前端离线”，不终止任务；重新打开页面后自动回放状态并继续接收事件。这是防误关的核心。
-- **自定义浏览器壳（采纳）**：用户已同意引入 Windows 侧前端二进制；内核选型调研见 `docs/browser-shell-research.md`，结论采用 **Tauri 2**（Windows 用系统 WebView2，本机已装 158.0.4370.61）。窗口无边框皮肤风格、不要托盘和系统窗口按钮，隐藏创建并在页面就绪后最大化显示；页面内放自定义窗口控制（最小化 / 最大化还原 / 退出），退出按钮点击后二次确认。后续能打包 Linux/macOS 版。
+其余依赖不做启动预检：Ornith 用时直接重启，用不了即报错终止；A–D 模型经 opencode 调用，opencode 报错即终止；底座切换在执行期进行。进入执行由用户确认，资源获取靠执行期重启模型服务，不做执行前空闲判定。
 
 ---
 
-## 技术选型建议
+## 浏览器误关闭的应对
 
-| 方案 | 组成 | 评价 |
-|---|---|---|
-| 推荐 | Python FastAPI + uvicorn，前端原生 HTML/JS，无构建步骤 | WebSocket、静态文件成熟；`pip install --user fastapi uvicorn`，无上传需求故不装 multipart |
-| 零第三方依赖 | `http.server` + 已安装的 `websockets`，WebSocket 分块上传 | 不装包，但上传与路由要自己写，维护成本高 |
-| 不推荐 | Node.js 后端 | Node 可用，但 v3 的模型适配/MD 流程已在 Python 侧，迁移不划算 |
-
----
-
-## 对 v3 设计的影响
-
-| 模块 | 影响 |
-|---|---|
-| 五步向导 | UI 层重写为 Web 表单，字段和产物不变 |
-| 任务列表 | 从 Tkinter 列表改为 Web 列表，新增实时状态列 |
-| MD 中间产物 | 不变 |
-| 模型调度与核心流程 | 以最新版 `docs/v4-design.md` 为准，UI 改变不影响流程 |
-| 人工介入 | 改为页面展示报告 + 按钮操作 |
-| 二进制打包 | 后端不需要；前端 Tauri Shell 单独打包，见 `docs/browser-shell-research.md` |
-| 基础设施管理 | 新增一级入口，详见 `docs/infrastructure-module.md` |
-| 保险柜 | 新增一级入口，仅占位，存放敏感信息，细节待定 |
-
----
-
-## 基础设施管理入口
-
-Web 前端一级导航目前规划为三个：**任务 / 基础设施 / 保险柜**。
-
-基础设施模块分类包括：开发环境、网络、工具软件、调试和日志、自动测试、浏览器、办公套件、图像处理、三维建模、游戏引擎、音视频。
-
-功能限于：登记工具执行路径与参数、检测是否安装、升级维护、数据清理，全部动作需受控执行并记录日志。该模块可同时为 `start.sh` 的启动自检提供工具登记数据源。完整设计见 `docs/infrastructure-module.md`。
-
-保险柜模块用于存放敏感信息，当前只预留入口，功能与存储方案待后续细化。
+- 网页层 `beforeunload` 弹二次确认（通用文案，拦不住任务管理器/关机）。
+- 后端状态每步落库，WS 断开只视为"前端离线"，不终止任务；重开页面回放状态。
+- 自定义浏览器壳采用 Tauri 2（Windows WebView2 已装 158.0.4370.61）：无边框皮肤、隐藏创建、页面就绪后最大化显示；页面内自绘窗口控制（最小化 / 最大化还原 / 退出），退出二次确认。详见 `docs/browser-shell-research.md`。
 
 ---
 
 ## 待确认
 
-1. SSH 隧道 + nginx 公网发布的具体部署细节。
-2. Tauri 2 异形/透明窗口在 Windows / Linux / macOS 上的表现，实施时验证。
-
----
-
-## 结论归属
-
-Web UI 方案已采纳，完整设计以 `docs/v4-design.md` 为准。
+1. SSH 隧道 + nginx 公网发布细节。
+2. Tauri 2 异形/透明窗口在三平台的实际表现。

@@ -3,8 +3,7 @@
 > 状态：已纳入 `docs/v4-design.md`，本文保留选型依据
 > 日期：2026-12-10
 > 背景：用户同意引入 Windows 侧前端二进制，但要求浏览器内核可跨 Windows / Linux / macOS 打包；重点解决误关闭与二次确认。
-> 结论：**推荐 Tauri 2**；备选 Wails 3；不推荐 Electron / Neutralinojs / pywebview 作为正式交付壳。
-> 注：§5 的「WebSocket 通知后端停止」与 `window-close-request` 为早期设计，已被 v4 §9.3 / gui-shell.md 推翻——定稿为注入脚本 `POST /api/shutdown`，事件名 `shell://close-requested`。
+> 结论：**采用 Tauri 2**；备选 Wails 3；不采用 Electron / Neutralinojs / pywebview。
 
 ---
 
@@ -70,10 +69,10 @@ WebView2 已存在意味着 Tauri / Wails / pywebview 这类“系统 WebView”
 4. 用户点击自定义关闭按钮或 Alt+F4：
    - 触发 `CloseRequested`；
    - Rust 侧 `api.prevent_close()` 取消关闭；
-   - 向前端发关闭请求事件（**【已推翻】**定稿事件名 `shell://close-requested`，见 v4 §9.3）；
+   - 向前端发 `shell://close-requested` 事件；
    - 前端弹自定义确认框，提供三种选择：
      - **仅退出界面**：后端继续运行，前端断开不中断任务；
-     - **退出并停止后端**：通过 WebSocket 通知后端优雅停止。**【已推翻】**定稿为注入脚本 `POST /api/shutdown`（v4 §9.3 / gui-shell.md）；
+     - **退出并停止后端**：注入脚本 `POST /api/shutdown`，后端先返回响应再优雅退出；
      - **取消**。
 5. 任务状态在后端落库；即使 Shell 意外退出，重新打开后也能恢复视图。
 
@@ -83,7 +82,7 @@ WebView2 已存在意味着 Tauri / Wails / pywebview 这类“系统 WebView”
 
 | 风险 | 缓解 |
 |---|---|
-| Rust 学习成本 | Shell 代码量很小，主要是窗口事件与托盘；可先做最小版 |
+| Rust 学习成本 | Shell 代码量很小，主要是窗口事件与页面自绘控制；可先做最小版 |
 | WebView2 运行时缺失 | 安装时配置 bootstrapper；本机已确认存在，开发期无障碍 |
 | Linux WebKitGTK 兼容性 | 后续出 Linux 包时单独回归；不影响 Windows 首版 |
 | macOS 签名/公证 | 仅分发时才需要；自用开发版不需要 |
