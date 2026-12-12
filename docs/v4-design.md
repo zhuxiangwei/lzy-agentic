@@ -4,6 +4,7 @@
 > 仓库：https://github.com/zhuxiangwei/lzy-agentic.git
 > 状态：**已进入实施**（后端 `backend/`、前端 `web/`、Tauri 2 Shell `gui/` 均已落地）
 > 权威文档：本文汇总并取代 `web-ui-feasibility.md`、`browser-shell-research.md`、`infrastructure-module.md` 的决策；细节可回看这些文档。
+> 实现核对：2026-12-12 完成 211 项代码核对与文档审计（`audit/requirements-audit.md`、`audit/docs-audit.md`），存在未完成项，开发冻结待修复。
 > 维护原则：**覆盖式更新，不追加**。文档永远只保留当前现状，变更直接改写原文、不叠加"变更记录/历史版本"章节；演进过程交给 git 历史追溯，避免文档膨胀失真。
 
 ---
@@ -27,7 +28,7 @@ Windows 侧
 
 - 后端仅支持 WSL/Linux；Windows 环境检测直接拒绝运行。
 - 后端源码运行，**不做二进制打包**。
-- 依赖采用**全局安装、不建虚拟环境**，沿用当前 WSL 用户级 site：`pip install --user fastapi uvicorn`；不建 venv、不装 `python-multipart`（无文件上传）。现有 `websockets` 在用户 site，`jinja2` 来自系统包。
+- 依赖采用**全局安装、不建虚拟环境**，沿用当前 WSL 用户级 site：`pip install --user fastapi uvicorn`；不建 venv、不装 `python-multipart`（无文件上传）。现有 `websockets` 在用户 site，`jinja2` 来自系统包。依赖清单不单独维护（无 requirements 文件），以本节描述为准，目标机一次性装好即可。
 - 前端是浏览器页面；Windows 额外打包 **Tauri 2 Shell** 管理窗口生命周期（已出 msi / nsis），普通浏览器兜底。
 - Tauri 2 用系统 WebView2 / WKWebView / WebKitGTK，同一套前端代码打包 Windows / Linux / macOS。
 
@@ -35,13 +36,12 @@ Windows 侧
 
 | 项 | 结果 |
 |---|---|
-| Windows 访问 WSL 服务 | `127.0.0.1:49374` → 401，`127.0.0.1:8090` → 200；NAT 模式 localhost 转发已生效 |
+| Windows 访问 WSL 服务 | `127.0.0.1:49374` → 401；NAT 模式 localhost 转发已生效 |
 | WSL | Python 3.14.4、pip 25.1.1；有 `jinja2`、`websockets`，无 FastAPI/Flask/aiohttp；Node 22 / npm 9 |
-| 小模型 | WSL `127.0.0.1:8090/v1/models` → 200 |
-| qie-ai | `qie_ai status` 正常；底座 `llamacpp` active，conflicts 为空。该状态只反映底座/端口/单元，**不含推理忙闲信息**。各底座 enabled/active 随切换变化，不作配置基线。推理机是独立主机 `faex1`（`192.168.3.123`）；就绪判定以 `qie_ai status` 的 `units`+`ports` 为准，空闲判定见 §9.2.1 |
+| qie-ai | `qie_ai status` 正常；底座 `llamacpp` active，conflicts 为空。该状态只反映底座/端口/单元，**不含推理忙闲信息**。各底座 enabled/active 随切换变化，不作配置基线。推理机是独立主机 `faex1`（`192.168.3.123`）；可用性判定以 `qie_ai status` 能否返回为准（§9.2），不做执行前空闲判定 |
 | Windows WebView2 | 已安装，版本 `158.0.4370.61` |
 
-模型启动所需资源由启动脚本自检；不满足即提示失败并转人工介入。
+模型服务不做启动预检：执行期按需重启/切换（§7 执行确认），失败即报错并终止任务。
 
 ---
 
@@ -67,7 +67,7 @@ UI 顶栏右侧常驻一个全局切换项「引擎」，与状态芯片同排�
 | 步骤 | 内容 | 产物 |
 |---|---|---|
 | 1 | 选择任务类型：需求分析 / 方案调研 / 系统运维 / 软件开发 / 项目测试 / 资料审核 | `meta.yaml` 的 `task_type` |
-| 2 | **必须**选择项目文件夹作为工作目录；支持多选，第一个为主工作目录，其余只读参考；未指定则阻止下一步。主目录非 git 仓库时自动 `git init` 建本地仓库（不联网、不建远端）；**本步即建任务 worktree 分支**（见 §4.1） | `00-task-setup.md` |
+| 2 | **必须**选择项目文件夹作为工作目录；支持多选，第一个为主工作目录，其余只读参考；未指定则阻止下一步。主目录非 git 仓库时自动 `git init` 建本地仓库（不联网、不建远端）；worktree 分支在**提交任务时建立**，本步仅选定与校验目录（见 §4.1） | `00-task-setup.md` |
 | 3 | 填写任务设定：仅补充 opencode 的额外设定，不覆盖全局；「引擎」是全局设定（§2.1），不在此处重复选择 | `00-task-setup.md` 补充段 |
 | 4 | 输入文字 + 任意数量附件（图片、视频等） | `inputs/`、`inputs/manifest.md` |
 | 5 | 提交任务，任务书由流水线的步骤 A 生成（Ornith）；本步只收集输入，不生成任务书 | `meta.yaml`、`inputs/` |
@@ -113,7 +113,7 @@ UI 顶栏右侧常驻一个全局切换项「引擎」，与状态芯片同排�
 **单仓库 + 任务 worktree 分支**：
 
 - 前提：`task.cwd` 应是 git 仓库；向导第 2 步若为普通目录则自动 `git init` 建本地仓库（纯本地、不配远端），随后做一次初始提交（空仓库无法建 worktree），再开始任务。此初始化写入 `.git/` 是任务前提，不视为污染。无远端仓库开任务时 UI 显示一行风险提示（痕迹仅本地保存，丢失风险自负），不阻断流程。
-- **worktree 在向导阶段建立**：向导第 2 步选定工作目录后即记录原分支与时间戳，用 `git worktree add` 检出专用分支 `lzy/<task_id>`；此后流水线全程在该 worktree 内进行（任务书也写在此 worktree 的产物目录），**用户主目录与 HEAD 完全不动**。
+- **worktree 在提交任务时建立**：向导第 2 步仅选定并校验工作目录（必填、多选），提交任务（`POST /api/tasks`）时记录原分支与时间戳，用 `git worktree add` 检出专用分支 `lzy/<task_id>`；此后流水线全程在该 worktree 内进行（任务书也写在此 worktree 的产物目录），**用户主目录与 HEAD 完全不动**。
 - 产物目录 `<worktree>/.lzy-agentic/tasks/<task_id>/` 是分支内的普通文件夹；代码改动与 MD 产物**在同一个分支、同一条 commit 线上**演进。
 - 前置校验**从拉取开始**：有远端时先 `git fetch` 拉最新（只读），无远端则跳过；基于最新基线建 worktree 分支；`fetch` 时间、工作区检查时间、分支创建时间、原分支名均记时间戳备查，形成开工审计链。
 
@@ -161,7 +161,7 @@ UI 顶栏右侧常驻一个全局切换项「引擎」，与状态芯片同排�
 - 全局单任务队列，不并发；底座只用 `llamacpp` / `strata hy4` / `strata inkling`，`qie_ai` 只切底座，模型由 opencode 的 `providerID/modelID` 指定。每次模型调用显式携带模型标识：`providerID` 取全局设定「引擎」（`lan-llm` / `wan-llm`），`modelID` 随步骤取对应底座承载的模型（A=hy4-flash-sq-128、B=Qwen4-35B-A3B-BF16、C=inkling-2-mini-sq-20、D=Qwen3.8-27B-UD-Q8_K_XL），配对见上表。
 - **底座切换是独立串行步骤**：`qie_ai` 切换经局域网 `:8099` 由后端直接发起，**不经 opencode 会话**；四底座互斥，每次切换 = 改自启 + 整机重启（27–55 s，含服务加载）。切换期间不发起其他调用，**必须等 `qie_ai` 返回（目标底座 active、就绪判定通过）才继续下一步**。
 - 每次调用前写 `step` 记录，调用后写产物路径与判定；Windows 部署启停封装为统一接口，异常也必须停止。
-- 模型标识、底座映射、启停命令、超时全部放配置，不写死在流程代码里。
+- 模型标识、底座映射、启停命令、超时**集中定义在专用模块并写死**（`models.py` / `ornith.py` / `pipeline.py` 常量），不引入配置文件——单用户定制产品，写死即定稿口径。
 - **Ornith 部署**：`C:\local-desk\start_ornith.ps1`，`llama-server.exe` + param 参数 + 参数数组 + 前台运行，端口 8094，默认 `--host 127.0.0.1`。从 WSL 调用须改写为 `0.0.0.0` 或网关 IP，后台启动 + 轮询 `/health` + 用完停止。
 - **不涉及视觉模型**：Ornith 为纯文本（无 mmproj、无 `--mmproj`，架构 `qwen35moe`），附件图片/视频只登记路径，不做视觉解析。
 
@@ -190,7 +190,7 @@ required_changes: |
   ...
 ```
 
-- `PASS` 无问题；`MINOR` 有建议但不阻塞，写入最终报告待办。
+- `PASS` 无问题；`MINOR` 有建议但不阻塞，写入最终报告（`90-report.md`）待办——done 时由终审结论合成（汇总全流程 MINOR 待办），任务终止时由终止原因生成。
 - `MAJOR` / `REJECT` / `blocking: true`：阻塞，按流水线规则处理，不做模型间仲裁。
 - `divergence: major`：两份方案严重分歧，融合步骤据此终止任务。
 - 解析失败、字段缺失、结论矛盾一律按阻塞处理，终止任务。
@@ -208,6 +208,8 @@ required_changes: |
 任一阻塞/不接受 → aborted（不归档）
 任务结束后，用户可手动发起归档（§4.2）
 ```
+
+**执行确认与资源获取**：用户点击「生成任务书 / 开始执行」时，前端弹确认框——「将切换/重启所需模型服务并占用推理资源，是否确定进入执行？」；确认才发起流水线，取消则不发起。进入执行后按步骤切换/重启所需模型服务（`qie_ai` 底座切换含整机重启、Ornith 按需启停），**资源获取由重启机制保证，不做事前空闲判定**（原 §9.2.1 已移除）。运行期失败按**可感知边界**处理：Ornith（助手模型）与底座切换（`qie_ai`）由后端直接调用、直接感知——Ornith 启停失败/调用失败/返回 `tool_calls`、底座切换失败 → 前端弹错误，任务按 §7.1 置 `aborted`；A–D 四个流水线模型经 opencode 调用，后端**不直接感知**其背后的模型服务，只处理 opencode 的返回——opencode 报错（会话/请求失败、错误事件、错误码）即视为该步失败 → 前端弹错误，任务置 `aborted`。
 
 ### 步骤 A：任务书
 
@@ -233,11 +235,11 @@ required_changes: |
 ### 步骤 D：终审流水线
 
 1. **D 终审**：输入 `20-execution.md` + `21-review-qwen4.md` + `22-review-inkling.md` + 全流程 git 历史，D 产出 `30-final-review-27b.md`，打 tag `final-reviewed`。
-2. **结果即结果**：27b 终审输出后任务 `done`，**无人工评价环节**。归档（交付/合并/推送/释放）是人工发起的独立流程（§4.2），不在此自动执行。
+2. **结果即结果**：27b 终审输出后合成 `90-report.md`（汇总全流程 MINOR 待办与终审结论），随后任务 `done`，**无人工评价环节**。归档（交付/合并/推送/释放）是人工发起的独立流程（§4.2），不在此自动执行。
 
 ### 7.1 状态机
 
-`draft`（向导：选目录 → 建 worktree → 填设定/附件）→ `taskbook_review`（流水线步骤 A：生成+确认任务书）→ `plan_dual` → `plan_merge` → `plan_confirm` → `execution_A` → `review_B` →（`revise_B` → `review_C`）→ `final_review_D` → `done` / `aborted`。
+`draft`（向导：选目录 → 填设定/附件，提交时建 worktree）→ `taskbook_review`（流水线步骤 A：生成+确认任务书）→ `plan_dual` → `plan_merge` → `plan_confirm` → `execution_A` → `review_B` →（`revise_B` → `review_C`）→ `final_review_D` → `done` / `aborted`。
 
 `revise_B` 表示 B 就地改写 `20-execution.md` 的修正轮（产物路径不变）。**终止点**（→ `aborted`）：任务书审核极端阻塞、融合终止、复核不接受、C 复核不通过、判定解析失败；终止任务不进归档，后续人工自行收拾。**人工断点**：任务书确认（编辑即确认、无驳回）、模型提问（§7.2）。**归档不在状态机内**，由用户手动发起（§4.2）。每步产物与状态落库；**失败不续跑会话，直接在新建会话中重跑该任务**（§8）。
 
@@ -245,7 +247,9 @@ required_changes: |
 
 **对话框形态**：统一为**列表框**——列出模型给出的若干选项（每项含 `label` + `description`），底部附一条"自定义回答"输入框；用户选一项或直接填自定义回答，回传给模型继续。
 
-**opencode 执行期的模型提问**：opencode 原生带 `question` 工具，协议为 `question.asked` 事件 + `question/{requestID}/reply` 回复 API（详见 §8），结构含 `custom?` 字段直接支持自定义回答，与列表框一一对应。链路：opencode 经 SDK 发 `question.asked` → 后端经 WS 推 Web 列表框 → 用户选择/自定义 → 调 reply API → opencode 继续。不另造提问机制，只做协议到 WS 的桥接。
+**多问串行**：模型一次给出多个提问（Ornith 最多 3 问）时，列表框逐问串行展示——一次只呈现一问，回答提交后呈现下一问，全部回答完毕再继续流程。
+
+**opencode 执行期的模型提问**：opencode 原生带 `question` 工具，协议为 `question.asked` 事件 + `question/{requestID}/reply` 回复 API（详见 §8），结构含 `custom?` 字段直接支持自定义回答，与列表框一一对应。链路：opencode 发出 `question.asked` → 后端经 WS 推 Web 列表框 → 用户选择/自定义 → 调 reply API → opencode 继续。不另造提问机制，只做协议到 WS 的桥接。
 
 **Ornith 的任务书提问**：Ornith 经 OpenAI 兼容 API 直接调用、不经 opencode；任务书生成/审核阶段需要用户补充信息时，由提示词约定其输出结构化 `questions`，后端解析后推 WS 弹同一套列表框，用户回答作为补充输入重新调用，**就地改写 `01-taskbook.md` 并重审**。
 
@@ -257,17 +261,17 @@ required_changes: |
 
 - **技术选型**：Python FastAPI + uvicorn；原生 HTML/JS 前端，无构建步骤；不采用 Node 作主体后端。
 - **分工**：HTTP 负责 CRUD、文件选择器、URL 登记、静态页（无文件上传端点）；WebSocket 负责实时事件（步骤开始/结束、当前模型、产物路径、判定、错误、终止通知、模型提问列表框）与控制命令（确认任务书、提问回答、终止、发起归档）。事件结构 `{type, task_id, step, model, level, message, artifact, verdict, ts}`。
-- **提问回答的转发关系**：用户在 Web 列表框作答 → WS 控制命令把答案送到后端 → 后端调用 opencode SDK 的 `question/{requestID}/reply` 回复 opencode。WS 只负责"前端到后端"这段，SDK reply 负责"后端到 opencode"那段，二者是上下游、不是两套机制；Ornith 的提问没有 reply API，用户答案作为补充输入重新调用 Ornith（§7.2）。
+- **提问回答的转发关系**：用户在 Web 列表框作答 → WS 控制命令把答案送到后端 → 后端调用 opencode HTTP API 的 `question/{requestID}/reply` 回复 opencode。WS 只负责"前端到后端"这段，reply API 负责"后端到 opencode"那段，二者是上下游、不是两套机制；Ornith 的提问没有 reply API，用户答案作为补充输入重新调用 Ornith（§7.2）。
 - 后台单任务 worker，HTTP 请求不同步等待模型；状态每步落库，页面刷新重连并回放。
 - **失败即人工介入**：流水线任一步阻塞即置 `aborted`，**不自动重试、不做状态机续跑**——当前不实现复杂的失败恢复。`sessionID` 只记入 step 记录备查，不作为恢复依据。人工处理方式：看审核报告与 git 痕迹，然后终止、删除或重建任务。
-- **opencode 无头运行**：全局常驻 `opencode serve --service`（启动时拉起、不随任务起停），后端经 `@opencode-ai/sdk` 订阅事件流、发送指令；opencode 的 TUI **不呈现**（Tauri Shell 内只有 WebView，无终端通道）。**不用 `opencode run`**——一次性跑完遇 question 无人应答会卡死/失败；也不传 opencode 的 `--worktree` 参数，避免与本方案 worktree 嵌套。
-- **每任务新会话（原则）**：每个任务用 SDK `POST /session` 新建独立会话，指定本方案的 worktree 目录为工作目录；会话之间隔离、不复用，避免任务间干扰。后端单任务 worker 保证同一时刻只有一个会话在调用推理机，不违背模型串行约束；启动前的推理机空闲判定见 §9.2.1（opencode 会话 + 推理机物理状态两路叠加，不依赖 `qie_ai status`）。任务结束/中止时用 `POST /session/{id}/abort` 收尾（若仍在跑）。`sessionID` 只记入 step 记录备查，不作为恢复依据。
-- **question 桥接**（SDK v2.4.5）：opencode 自带 question 协议——事件 `question.asked` / `question.replied` / `question.rejected`，结构含 `question`、`header`、`options[{label,description}]`、`multiple?`、`custom?`（`custom` 即"自定义回答"）；后端收到 `question.asked` 经 WS 推 Web 列表框，用户答完调 `POST /api/session/{sessionID}/question/{requestID}/reply`（或 `/reject`），opencode 继续。§7.2 的列表框直接使用此协议，不另造机制。
+- **opencode 无头运行**：全局常驻 `opencode serve --service`（启动时拉起、不随任务起停），后端经 opencode HTTP API（与 `@opencode-ai/sdk` 等价语义，Python 侧直连）订阅事件流、发送指令；opencode 的 TUI **不呈现**（Tauri Shell 内只有 WebView，无终端通道）。**不用 `opencode run`**——一次性跑完遇 question 无人应答会卡死/失败；也不传 opencode 的 `--worktree` 参数，避免与本方案 worktree 嵌套。
+- **每任务新会话（原则）**：每个任务用 opencode HTTP API `POST /session` 新建独立会话，指定本方案的 worktree 目录为工作目录；会话之间隔离、不复用，避免任务间干扰。后端单任务 worker 保证同一时刻只有一个会话在调用推理机，不违背模型串行约束。任务结束/中止时用 `POST /session/{id}/abort` 收尾（若仍在跑）。`sessionID` 只记入 step 记录备查，不作为恢复依据。
+- **question 桥接**（协议对齐 `@opencode-ai/sdk` v2.4.5，后端经 HTTP API 实现）：opencode 自带 question 协议——事件 `question.asked` / `question.replied` / `question.rejected`，结构含 `question`、`header`、`options[{label,description}]`、`multiple?`、`custom?`（`custom` 即"自定义回答"）；后端收到 `question.asked` 经 WS 推 Web 列表框，用户答完调 `POST /api/session/{sessionID}/question/{requestID}/reply`（或 `/reject`），opencode 继续。§7.2 的列表框直接使用此协议，不另造机制。
 
 ### 8.1 安全与端口
 
 - 只绑定 `127.0.0.1`，不监听 `0.0.0.0`。
-- **token 必填**：固定值写入配置、可自行修改；前端 URL 参数传入；HTTP/WS 全部校验。
+- **token 必填**：固定值写入配置、可自行修改；前端 URL 参数传入；`/api/*` 与 WS 全部校验（静态页与根路径豁免：页面本身无敏感数据，token 由页面携带后才可调用 API/WS）。
 - 端口固定（默认 `8765`），避开 49374 / 8090 / 8094。前端断开不等于任务终止，重开页面恢复接管。
 - 未来可经 SSH 隧道 + nginx 反向代理发布公网，TLS 由 nginx 终止，后端仍只监听本地并保留 token 校验。
 
@@ -278,7 +282,7 @@ required_changes: |
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/health` | 健康检查（带 token） |
-| GET | `/api/status` | 运行状态芯片：qie 就绪、推理机空闲、流水线忙闲 |
+| GET | `/api/status` | 运行状态芯片：qie 可用、opencode 服务正常、流水线忙闲 |
 | GET/PUT | `/api/settings` | 运行时设定（引擎 lan-llm / wan-llm），持久化 `settings.json` |
 | GET/POST | `/api/tasks` | 任务列表 / 创建（建 worktree、落 inputs、登记附件） |
 | GET/DELETE | `/api/tasks/{id}` | 任务详情（含 steps/artifacts/events）/ 删除（清 worktree 与分支，tag 保留） |
@@ -302,7 +306,7 @@ required_changes: |
 
 `start.sh` 手动执行：
 
-1. 环境自检：qie-ai 底座就绪、所选引擎（lan-llm/wan-llm）端点可达、推理机空闲（两路叠加）、小模型、Ornith 启停命令。
+1. 环境自检（两项）：qie-ai 可用（`qie_ai status` 能返回）、opencode serve 正常（未运行先拉起）。
 2. 不满足：中文提示并退出，不启动服务、不开前端。
 3. 满足：后台持久化启动后端（不随终端关闭），日志写文件。
 4. 轮询端口就绪后，拉起 Tauri Shell（或浏览器）访问 `http://127.0.0.1:<port>?token=<token>`。
@@ -312,23 +316,10 @@ required_changes: |
 
 | 检查项 | 方法 | 不通过处理 |
 |---|---|---|
-| qie-ai 底座就绪 | `qie_ai status`：解析 `conflicts`、`ports.8080`、`units.*.active`。**只判断底座切换/端口/单元是否就绪，不判断推理忙闲**——该端点不含任何会话或请求状态 | 有冲突或端口/单元异常 → 退出 |
-| 全局引擎设定可达 | 按 `opencode.network` 校验所选 provider 的推理端点能连通（内网 `192.168.3.123:8080` / 外网 `dashenzhiyan.com:443`），用带鉴权的最小请求探活；外网注意隧道假活（有连接但 HTTP 0 字节，见推理机运维文档 §10.2） | 所选引擎不可达 → 提示切换或退出 |
-| 推理机空闲 | 两路叠加判定（opencode 运行中会话 + 推理机物理状态），见 §9.2.1；**不用 `qie_ai status`** | 任一判忙或判定失败 → 退出 |
-| 小模型 | 配置中的健康检查端点（当前 `8090/v1/models`） | 不可达 → 退出 |
-| Ornith | 校验启停命令已配置 | 未配置 → 人工介入 |
+| qie-ai 可用 | `qie_ai status` 能返回 JSON（助手服务 `:8099` 可达）即可用；不解析忙闲/单元细节 | 中文提示并退出 |
+| opencode serve 正常 | 经 `49374` 带鉴权探活（裸 HTTP 401 属预期，鉴权通过才算正常）；未运行则先拉起 `opencode serve --service` | 拉起失败 → 退出 |
 
-#### 9.2.1 推理机空闲判定
-
-推理机是独立主机 `faex1`（`192.168.3.123`），不是 WSL 本机；WSL 的 `8090` 只是标题小模型（qwen3-1.7b，纯 CPU），与推理机无关。`qie_ai status` 读取的是助手服务 `:8099/status`，只返回 `host / conflicts / ports / units / last_switch`，没有任何"会话/请求是否在跑"的字段，`gtt_gib` 是常驻占用（Hy4 约 97%）也不反映忙闲，**均无法判定空闲**。
-
-空闲必须【两路叠加】：路 A（opencode 会话层）与路 B（推理机物理层）**同时判空闲才通过**，任一判忙或判定失败即按忙退出，不猜测空闲。
-
-- **路 A · opencode 有无运行中会话**：经 `@opencode-ai/sdk` 连全局常驻 serve（`49374`；serve 有独立密码，裸 HTTP 返回 401，必须走 SDK），列出会话并检查是否存在仍在运行的会话；有则判忙。覆盖范围：只含 opencode 自己的会话；WorkBuddy、AutoClaw2 是独立客户端（各自配 `hy4-flash-sq-128` 直打云端 `dashenzhiyan.com/v1`，不经 opencode serve），其调用不出现在列表里，由路 B 兜底。会话状态字段（能否从 SDK 读到明确的 running/idle）实施时核实，读不到则本路按"可能有会话"从严处理。
-- **路 B · 推理机实际状态**：SSH 到 `faex1`（`ssh zxw@192.168.3.123`），在同一次连接里取三项：① `cat /sys/class/drm/card*/device/gpu_busy_percent` 连续采样若干次（间隔约 1s），全部低于阈值（如 `gpu_busy ≤ 5`）才判闲；② `systemctl --user is-active` 四类底座（`llama-router` / `strata-hy4` / `strata-inkling` / `comfyui`，同时最多一个 active）；③ `pgrep -af 'server.py|llama-server|engine/strata'` 列出当前推理进程，用于核对底座与物理信号一致。任一采样点 GPU 忙、或有活动推理进程却在跑非预期底座 → 判忙。物理信号跨底座通用，不依赖某引擎的 `/slots`（Strata 是 Python serve，没有 `/slots`；llama.cpp 是 router，子进程端口随机，也不适合做判据）。
-- **补充说明**：`gpu_busy_percent` 是瞬时值，需在短窗口内连续采样取"全闲"，避免 prefill/decode 间隙误判；SSH 偶发超时（LAN 丢包摆动，见推理机运维文档 §10.2）按判定失败处理→退出，不重试猜测。
-
-判定失败、端点不可达或两路结论冲突一律按"忙"处理并退出。
+> 其余依赖**不做启动预检**：Ornith 用时直接重启使用，用不了即报错终止（§7）；A–D 模型经 opencode 调用，其背后推理服务的可用性不由本项目检测——opencode 报错即终止任务（§7）；底座切换在执行期进行。小模型属 opencode 管辖，不在本项目范围。
 
 ### 9.3 Tauri 2 Shell
 
@@ -336,7 +327,7 @@ required_changes: |
 - **无边框皮肤窗口**：无系统标题栏、托盘、系统窗口按钮。窗口以隐藏方式创建，前端首帧就绪后**先最大化再显示**，避免启动瞬间闪现默认尺寸白窗。
 - **自绘窗口控制**：左侧导航栏底部竖排三枚图标按钮（无文字）——最小化、最大化/还原、退出；退出用电源图标并以危险色区分。
 - **窗口标题固定**为 `LZY AGENTIC`，不随页面内路由或详情切换变化；顶栏面包屑固定显示「// 天枢座舱」，同样不随入口切换。
-- **单实例**：重复启动不新开窗口，而是唤醒（还原+置前）已有窗口后让新进程退出。
+- **单实例**：重复启动不新开窗口，而是唤醒（还原+置前）已有窗口后让新进程退出。`start.sh` 拉起壳子前会先结束旧壳进程再启动，以保证加载最新 URL——这是启动脚本的显式重启策略，与单实例唤醒不冲突。
 - Shell 只负责窗口生命周期。关闭按钮 / Alt+F4 → Rust 捕获 `CloseRequested` → `api.prevent_close()` → 前端弹二次确认，选项为**仅退出界面（后端继续）/ 退出并停止后端 / 取消**。
 - 确认关窗走 `destroy()`（不触发 `CloseRequested`，避免"关闭→再拦截"死循环）；页面尚未就绪（未加载/加载失败）时直接放行关闭，防止卡死。
 - **退出并停止后端**：注入脚本 `POST /api/shutdown`，后端先返回响应、再对自身发 SIGTERM 优雅退出，脚本随即关窗；停止失败也关窗。
@@ -347,11 +338,11 @@ required_changes: |
 
 ## 10. 基础设施管理模块
 
-- 11 个分类：开发环境、网络、工具软件、调试和日志、自动测试、浏览器、微软办公套件、图像处理、三维建模、游戏引擎、音视频。
+- 11 个分类：开发环境、网络、工具软件、调试和日志、自动测试、浏览器、办公套件、图像处理、三维建模、游戏引擎、音视频。
 - 字段：`id`、`category`、`name`、`path_kind`、`path`、`args`、`env`、`version_cmd`、`check_cmd`、`upgrade_cmd`、`cleanup_rules`、`enabled`、`notes`。
 - 功能：登记编辑、安装检测（已安装/未检测到/检测失败）、升级维护、数据清理、操作日志。
 - 安全：不提供任意命令输入框，只执行白名单预定义命令；升级/清理先预览、二次确认；清理先扫描只读清单 → 警告 + 列路径 + 确认 → 备份 → 回收站 → 每批最多 10 项、失败即停；禁止个人目录递归清理；动作写 `infra_action`，失败不静默重试。
-- 与 `start.sh` 联动：qie-ai、小模型等登记为基础设施项，自检读取同一份配置。
+- 与 `start.sh` 联动：qie-ai 等登记为基础设施项，自检读取同一份配置（**现状：尚未联动**——自检走环境变量与内置路径，登记与自检两处维护，待开发实现）。
 
 端点：`GET/POST/PUT/DELETE /api/infra/tools`、`POST /api/infra/tools/{id}/{check|upgrade|cleanup/preview|cleanup/execute}`、`GET /api/infra/actions`。
 
@@ -378,26 +369,21 @@ SQLite 默认 `backend/data/workbench.db`（可用 `LZY_DATA_DIR` 覆盖目录�
 
 ## 12. 配置项
 
-| 配置键 | 说明 |
-|---|---|
-| `opencode.network` | 全局设定「引擎」：`lan`（内网 `lan-llm`，默认）/ `wan`（外网 `wan-llm`）；决定模型 id 的 provider 前缀 |
-| `models.*` | 各角色的模型名后半段 + qie-ai 底座映射（provider 前缀由 `opencode.network` 拼出） |
-| `inference.session_probe` | 路 A：opencode 会话判定（经 SDK 连 `49374` 读运行中会话），含 serve 端口与超时 |
-| `inference.physical_probe.ssh_host` | 路 B：推理机 SSH 目标（如 `zxw@192.168.3.123`） |
-| `inference.physical_probe.gpu_busy_path` | GPU 忙闲 sysfs 路径（`/sys/class/drm/card*/device/gpu_busy_percent`） |
-| `inference.physical_probe.samples` / `.interval_s` / `.busy_threshold` | 连续采样次数、间隔、判忙阈值（如 `5` 次 / `1s` / `>5` 判忙） |
-| `inference.physical_probe.units` | 四类底座 unit 名（用于核对活动底座与推理进程是否一致） |
-| `models.ornith` | Windows 部署标识、启停命令；`context` / `reasoning_budget` / `max_output` / `temperature` 由 `start_ornith.ps1` 参数承载 |
-| `windows_deployment.start/stop` | 启停命令（含 host 改写、后台启动、health 轮询） |
-| `paths.tasks_root` | 产物目录相对名，默认 `.lzy-agentic`，位于任务 worktree 分支根下，不作为工作目录 |
-| `paths.fs_whitelist` | File Explorer 路径白名单 |
-| `server.port` | 后端端口，默认 8765 |
-| `server.token` | **必填**，固定值可改；HTTP/WS 校验，前端 URL 参数传入 |
-| `deps.install_scope` | `user`，全局安装，不建 venv |
-| `prompts.*` | 各步骤提示词模板，含判定协议与任务书提问的 `questions` 输出约定 |
-| `infra.*` | 基础设施工具登记与安全规则 |
+| 配置键 | 说明 | 现状（2026-12-12 核对） |
+|---|---|---|
+| `opencode.network` | 全局设定「引擎」：`lan`（内网 `lan-llm`，默认）/ `wan`（外网 `wan-llm`）；决定模型 id 的 provider 前缀 | ✅ 已落地（`settings.json` 键 `network`） |
+| `models.*` | 各角色的模型名后半段 + qie-ai 底座映射（provider 前缀由 `opencode.network` 拼出） | ◼ 写死（定稿）：`models.py` 常量 |
+| `models.ornith` | Windows 部署标识、启停命令；`context` / `reasoning_budget` / `max_output` / `temperature` 由 `start_ornith.ps1` 参数承载 | ◼ 写死（定稿）：`ornith.py` 常量 |
+| `windows_deployment.start/stop` | 启停命令（含 host 改写、后台启动、health 轮询） | ◼ 写死（定稿）：`ornith.py` 启停实现 |
+| `paths.tasks_root` | 产物目录相对名，默认 `.lzy-agentic`，位于任务 worktree 分支根下，不作为工作目录 | ◼ 写死（定稿）：`.lzy-agentic` 常量 |
+| `server.port` | 后端端口，默认 8765 | ✅ 已落地（`LZY_PORT`） |
+| `server.token` | **必填**，固定值可改；HTTP/WS 校验，前端 URL 参数传入 | ✅ 已落地（`LZY_TOKEN`，start.sh 生成/复用 token 文件） |
+| `prompts.*` | 各步骤提示词模板，含判定协议与任务书提问的 `questions` 输出约定 | ◼ 写死（定稿）：`pipeline.py` 内集中定义 |
+| `infra.*` | 基础设施工具登记与安全规则 | ◐ 等价承载：由 `infra_tool` 表字段与 `infra.py` 安全规则实现，非 config 键 |
 
-精确模型标识、启停命令与超时参数实施前填入配置。
+> `paths.fs_whitelist` 键已删除：File Explorer 白名单按 §3.1 写死为个人目录两根，不做配置。
+
+精确模型标识、启停命令与超时参数写死于专用模块（`models.py` / `ornith.py` / `pipeline.py`），为定稿口径，不做配置化。
 
 ---
 
@@ -405,6 +391,7 @@ SQLite 默认 `backend/data/workbench.db`（可用 `LZY_DATA_DIR` 覆盖目录�
 
 - 仅 WSL/Linux 后端，Windows 检测拒绝运行；后端不打包，Tauri Shell 单独打包，可出 Linux/macOS 版。
 - 单任务串行；流水线严格按序，任一阻塞即终止任务（`aborted`），不自动重试；归档由人工发起，不属自动流程。
+- 不做执行前空闲判定：进入执行由用户确认（§7），资源获取靠执行期模型服务重启；运行期服务不可用即报错终止。
 - 模型之间只通过 MD 文件传递上下文，不依赖隐式会话状态；不引入视觉解析模型，附件图片/视频只登记路径。
 - 模型提问统一走列表框；Ornith 无工具能力，执行期工具能力只属 opencode 且受 permission 白名单约束。
 - 不做托盘通知；Tauri Shell 无边框自绘，窗口控制（最小化 / 最大化还原 / 退出）全部由页面按钮承担。

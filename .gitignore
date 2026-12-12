@@ -5,6 +5,8 @@ dist/
 sessions/*.json
 sessions/*.md
 .env
-
+/.zwork
+/audit
 # 后端运行时数据（日志、PID、token、SQLite）
 backend/data/
+

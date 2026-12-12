@@ -4,6 +4,7 @@
 > 日期：2026-12-10
 > 背景：用户同意引入 Windows 侧前端二进制，但要求浏览器内核可跨 Windows / Linux / macOS 打包；重点解决误关闭与二次确认。
 > 结论：**推荐 Tauri 2**；备选 Wails 3；不推荐 Electron / Neutralinojs / pywebview 作为正式交付壳。
+> 注：§5 的「WebSocket 通知后端停止」与 `window-close-request` 为早期设计，已被 v4 §9.3 / gui-shell.md 推翻——定稿为注入脚本 `POST /api/shutdown`，事件名 `shell://close-requested`。
 
 ---
 
@@ -12,8 +13,7 @@
 | 项 | 结果 |
 |---|---|
 | Windows WebView2 运行时 | 已安装，版本 `158.0.4370.61`；`C:\Program Files (x86)\Microsoft\EdgeWebView\Application` 存在 |
-| Windows 浏览器访问 WSL 服务 | 已验证：`127.0.0.1:49374` → 401，`127.0.0.1:8090` → 200 |
-| 当前 WSL 小模型 | `127.0.0.1:8090/v1/models` → 200 |
+| Windows 浏览器访问 WSL 服务 | 已验证：`127.0.0.1:49374` → 401 |
 | 项目约束 | 后端在 WSL，前端页面源头是 `http://127.0.0.1:<port>`；需要 WebSocket；不需要复杂原生文件对话框（后端 File Explorer 已覆盖） |
 
 WebView2 已存在意味着 Tauri / Wails / pywebview 这类“系统 WebView”方案在 Windows 上不需要随应用携带约 15MB 运行时，也不必像 Electron 那样打包整个 Chromium。
@@ -70,10 +70,10 @@ WebView2 已存在意味着 Tauri / Wails / pywebview 这类“系统 WebView”
 4. 用户点击自定义关闭按钮或 Alt+F4：
    - 触发 `CloseRequested`；
    - Rust 侧 `api.prevent_close()` 取消关闭；
-   - 向前端发 `window-close-request` 事件；
+   - 向前端发关闭请求事件（**【已推翻】**定稿事件名 `shell://close-requested`，见 v4 §9.3）；
    - 前端弹自定义确认框，提供三种选择：
      - **仅退出界面**：后端继续运行，前端断开不中断任务；
-     - **退出并停止后端**：通过 WebSocket 通知后端优雅停止；
+     - **退出并停止后端**：通过 WebSocket 通知后端优雅停止。**【已推翻】**定稿为注入脚本 `POST /api/shutdown`（v4 §9.3 / gui-shell.md）；
      - **取消**。
 5. 任务状态在后端落库；即使 Shell 意外退出，重新打开后也能恢复视图。
 

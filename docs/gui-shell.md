@@ -9,6 +9,7 @@ Windows 桌面壳，Tauri 2 + 系统 WebView2，无边框自绘皮肤、启动�
 - **Rust 工具链**：`rustup` + 稳定版 Rust（MSVC 目标 `x86_64-pc-windows-msvc`）。Cargo 在 `%USERPROFILE%\.cargo\bin`，**未加入 PATH**——命令行需先 `export PATH="$HOME/.cargo/bin:$PATH"`。
 - **WebView2 Runtime**：系统已装。
 - **Node/npm**：用于 Tauri CLI（`@tauri-apps/cli`）。
+- **图标重生成**：`npm run icons` 依赖 Pillow；package.json 调用的是 `python3`，Windows 无该别名时手动执行 `python scripts/gen_icons.py`。
 - **后端已启动**：`start.sh` 就绪后才有页面可加载。
 
 ## 目录结构
