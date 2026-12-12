@@ -299,7 +299,7 @@
 
   function renderTasks() {
     var h = '<div class="page-head"><div><span class="eyebrow">MISSION CONTROL</span>' +
-      '<h1 class="page-title">任务控制台</h1>' +
+      '<h1 class="page-title">控制台</h1>' +
       '<p class="page-sub">单任务串行流水线 · 状态由 WebSocket 实时同步 · git 痕迹为事实来源</p></div>' +
       '<div class="head-actions"><button class="btn" data-action="refresh">刷新状态</button>' +
       '<button class="btn btn-primary" data-action="new-task">＋ 新建任务</button></div></div>';
@@ -416,8 +416,8 @@
       if (state.sort === "state") return (a.state || "").localeCompare(b.state || "");
       return (a.name || "").localeCompare(b.name || "");
     });
-    var h = '<div class="page-head"><div><span class="eyebrow">INFRASTRUCTURE</span>' +
-      '<h1 class="page-title">基础设施</h1>' +
+    var h = '<div class="page-head"><div><span class="eyebrow">TOOLBOX</span>' +
+      '<h1 class="page-title">工具箱</h1>' +
       '<p class="page-sub">登记路径与参数 · 受控检测与维护 · 所有动作可审计</p></div>' +
       '<div class="head-actions"><input class="input" id="infra-search" style="width:200px" placeholder="搜索工具或路径" value="' + esc(state.search) + '">' +
       '<select class="input" id="infra-state" style="width:120px">' +
@@ -464,6 +464,29 @@
     return h;
   }
 
+  function renderRules() {
+    return '<div class="page-head"><div><span class="eyebrow">AUTOMATION / PLANNED</span>' +
+      '<h1 class="page-title">自动化</h1><p class="page-sub">条件触发规则 → 自动生成不启动的任务，人工批准后执行</p></div></div>' +
+      '<div class="panel vault-wrap"><div class="vault-copy" style="padding:26px">' +
+      '<span class="eyebrow">ROADMAP</span><h2>规则引擎（规划中）</h2>' +
+      '<p>规则本质是条件触发；定时/周期只是条件之一。当前阶段先实现单次/固定次/无限次定时器，' +
+      '后续逐步加入其它条件。触发结果是生成一个处于 draft 状态的任务进入控制台，不自动启动。</p>' +
+      '<ul><li>规则增删改由用户自行录入</li><li>独立单例调度进程，避免重复生成任务</li>' +
+      '<li>任务内容走现有创建任务路径，经人工检视后批准执行</li></ul>' +
+      '<button class="btn" disabled>新增规则（规划中）</button></div></div>';
+  }
+
+  function renderArchive() {
+    return '<div class="page-head"><div><span class="eyebrow">ARCHIVE / PLANNED</span>' +
+      '<h1 class="page-title">档案库</h1><p class="page-sub">组织 / 团队 / 公司文件夹内容的分类管理与关联</p></div></div>' +
+      '<div class="panel vault-wrap"><div class="vault-copy" style="padding:26px">' +
+      '<span class="eyebrow">ROADMAP</span><h2>档案库（规划中）</h2>' +
+      '<p>将已有资料仓库按目录分类管理、建立关联，供任务与规则引用。目录源自 ' +
+      '<code>C:\\Users\\zxw\\Documents\\lezhongyou</code>。</p>' +
+      '<ul><li>按分类浏览与检索档案</li><li>与任务、规则建立关联</li><li>只读浏览，不改变源仓库内容</li></ul>' +
+      '<button class="btn" disabled>浏览档案（规划中）</button></div></div>';
+  }
+
   function renderVault() {
     return '<div class="page-head"><div><span class="eyebrow">VAULT / PLACEHOLDER</span>' +
       '<h1 class="page-title">保险柜</h1><p class="page-sub">当前仅预留入口，存储、加密与访问控制方案待定</p></div></div>' +
@@ -490,6 +513,10 @@
       root.innerHTML = (state.taskView && t) ? renderTaskDetail(t) : renderTasks();
     } else if (state.route === "infra") {
       root.innerHTML = renderInfra();
+    } else if (state.route === "rules") {
+      root.innerHTML = renderRules();
+    } else if (state.route === "archive") {
+      root.innerHTML = renderArchive();
     } else {
       root.innerHTML = renderVault();
     }
