@@ -1,11 +1,7 @@
 # lzy-agentic v4 总设计
 
-> 日期：2026-12-11
-> 仓库：https://github.com/zhuxiangwei/lzy-agentic.git
-> 状态：**已进入实施**（后端 `backend/`、前端 `web/`、Tauri 2 Shell `gui/` 均已落地）
-> 权威文档：本文汇总并取代 `archive/web-ui-feasibility.md`、`archive/browser-shell-research.md`、`infrastructure-module.md` 的决策；细节可回看这些文档。
-> 实现核对：2026-12-12 完成 211 项代码核对与文档审计（`audit/requirements-audit.md`、`audit/docs-audit.md`），存在未完成项，开发冻结待修复。
-> 维护原则：**覆盖式更新，不追加**。文档永远只保留当前现状，变更直接改写原文、不叠加"变更记录/历史版本"章节；演进过程交给 git 历史追溯，避免文档膨胀失真。
+> 状态：定稿。
+> 权威：本文是实现层唯一依据，汇总并取代 `archive/` 下历史调研与各模块文档的决策。
 
 ---
 
@@ -76,7 +72,7 @@ UI 顶栏右侧常驻一个全局切换项「引擎」，与状态芯片同排�
 | 4 | 输入文字 + 任意数量附件（图片、视频等） | `inputs/`、`inputs/manifest.md` |
 | 5 | 提交任务，任务书由流水线的步骤 A 生成（Ornith）；本步只收集输入，不生成任务书 | `meta.yaml`、`inputs/` |
 
-> 步骤 1 的流水线选择是**当前未实现的新增需求**（见 §7.0）。实现前，`task_type` 直接决定提示词，不记录 `pipeline` 字段。
+> 流水线选择尚未实现（见 §7.0）；在此之前 `task_type` 直接决定提示词，不记录 `pipeline` 字段。
 
 ### 3.1 路径与附件
 
@@ -214,20 +210,15 @@ required_changes: |
 
 ### 7.0 流水线抽象与选线
 
-流水线的**定义与拓扑见 [流水线抽象](pipelines.md)**（唯一权威，本节不重复）。本节只记录实现现状与差距：
+流水线的**定义、拓扑与选线规则见 [流水线抽象](pipelines.md)**（唯一权威，本节不重复）。
 
-| 项 | 现状 |
-|---|---|
-| 流水线定义 | 已在 `pipelines.md` 定稿：接力迭代 / AB 赛马 / 圆桌会议（未实现） |
-| 用户选线 | **未实现**——向导缺选线步骤，`task_type` 直接决定提示词 |
-| 默认流水线映射 | **未实现**——映射表见 pipelines §5.1 |
-| 当前实际执行 | 固定步骤链（见下），是「AB 赛马（方案）+ 接力迭代（执行审核）」的串接，但两个抽象未显式化 |
+当前实现是**固定步骤链**（AB 赛马用于方案阶段 + 接力迭代用于执行审核的串接），两个抽象尚未显式化。重构方向：把步骤链抽象为「拓扑 + 模型分配 + 终止条件」，任务只声明"用哪条流水线 + 投喂什么关键词"；现有 A/B/C/D 分工、判定协议、git 痕迹、worktree、人工确认点全部保留。
 
-**重构方向**（不推翻重写）：把下方固定步骤链抽象为「拓扑 + 模型分配 + 终止条件」，任务只声明"用哪条流水线 + 投喂什么关键词"。现有 A/B/C/D 分工、判定协议、git 痕迹、worktree、人工确认点全部保留。
+> 实现状态见 [文档索引](README.md) §3。
 
 ---
 
-任务是一条**有序流水线**：每一环以上一环的产物为输入，产出本环产物，文件即接口、就地改写、git 留痕。任一环阻塞或不被接受，任务即**终止**（`aborted`），不自动重试、不进归档，后续由人工自行收拾。四模型贯穿始终：A = hy4flash，B = qwen4 35b，C = inkling，D = qwen 3.8 27b。下文 tag 名均按 §4.1 自动加 `lzy/<task_id>/` 前缀。**六种任务类型当前共享本步骤链，差异仅体现在各步提示词**——这是待重构的现状，目标态见 §7.0；`task_type` 现阶段是元数据与提示词选择依据。
+任务是一条**有序流水线**：每一环以上一环的产物为输入，产出本环产物，文件即接口、就地改写、git 留痕。任一环阻塞或不被接受，任务即**终止**（`aborted`），不自动重试、不进归档，后续由人工自行收拾。四模型贯穿始终：A = hy4flash，B = qwen4 35b，C = inkling，D = qwen 3.8 27b。下文 tag 名均按 §4.1 自动加 `lzy/<task_id>/` 前缀。六种任务类型共享本步骤链，差异仅在各步提示词。
 
 ```
 任务书(Ornith) → 方案书(A、B 出双案 → C 融合 → A、B 复核)
@@ -380,7 +371,7 @@ required_changes: |
 
 ---
 
-## 10. 工具箱模块（原「基础设施」）
+## 10. 工具箱模块
 
 侧栏入口名为**工具箱**（模块内部仍沿用 `infra` 命名，接口前缀不变）。
 
@@ -388,7 +379,7 @@ required_changes: |
 - 字段：`id`、`category`、`name`、`path_kind`、`path`、`args`、`env`、`version_cmd`、`check_cmd`、`upgrade_cmd`、`cleanup_rules`、`enabled`、`notes`。
 - 功能：登记编辑、安装检测（已安装/未检测到/检测失败）、升级维护、数据清理、操作日志。
 - 安全：不提供任意命令输入框，只执行白名单预定义命令；升级/清理先预览、二次确认；清理先扫描只读清单 → 警告 + 列路径 + 确认 → 备份 → 回收站 → 每批最多 10 项、失败即停；禁止个人目录递归清理；动作写 `infra_action`，失败不静默重试。
-- 与 `start.sh` 联动：qie-ai 等登记为工具箱条目，自检读取同一份配置（**现状：尚未联动**——自检走环境变量与内置路径，登记与自检两处维护，待开发实现）。
+- 与 `start.sh` 联动：qie-ai 等登记为工具箱条目，自检读取同一份配置（尚未联动：自检走环境变量与内置路径，两处维护）。
 
 端点：`GET/POST/PUT/DELETE /api/infra/tools`、`POST /api/infra/tools/{id}/{check|upgrade|cleanup/preview|cleanup/execute}`、`GET /api/infra/actions`。
 
@@ -417,24 +408,22 @@ SQLite 默认 `backend/data/workbench.db`（可用 `LZY_DATA_DIR` 覆盖目录�
 
 ## 12. 配置项
 
-| 配置键 | 说明 | 现状（2026-12-12 核对） |
+除下方标注"可配置"者，其余一律**写死于专用模块，不做配置化**（单用户定制产品，写死即口径）。
+
+| 配置键 | 说明 | 承载 |
 |---|---|---|
-| `opencode.network` | 全局设定「引擎」：`lan`（内网 `lan-llm`，默认）/ `wan`（外网 `wan-llm`）；决定模型 id 的 provider 前缀 | ✅ 已落地（`settings.json` 键 `network`） |
-| `models.*` | 各角色的模型名后半段 + qie-ai 底座映射（provider 前缀由 `opencode.network` 拼出） | ◼ 写死（定稿）：`models.py` 常量 |
-| `models.ornith` | Windows 部署标识、启停命令；`context` / `reasoning_budget` / `max_output` / `temperature` 由 `start_ornith.ps1` 参数承载 | ◼ 写死（定稿）：`ornith.py` 常量 |
-| `windows_deployment.start/stop` | 启停命令（含 host 改写、后台启动、health 轮询） | ◼ 写死（定稿）：`ornith.py` 启停实现 |
-| `paths.tasks_root` | 产物目录相对名，默认 `.lzy-agentic`，位于任务 worktree 分支根下，不作为工作目录 | ◼ 写死（定稿）：`.lzy-agentic` 常量 |
-| `server.port` | 后端端口，默认 8765 | ✅ 已落地（`LZY_PORT`） |
-| `server.token` | **必填**，固定值可改；HTTP/WS 校验，前端 URL 参数传入 | ✅ 已落地（`LZY_TOKEN`，start.sh 生成/复用 token 文件） |
-| `prompts.*` | 各步骤提示词模板，含判定协议与任务书提问的 `questions` 输出约定 | ◼ 写死（定稿）：`pipeline.py` 内集中定义 |
-| `infra.*` | 工具箱工具登记与安全规则 | ◐ 等价承载：由 `infra_tool` 表字段与 `infra.py` 安全规则实现，非 config 键 |
-| `artifacts.*` | 产物模块白名单（`archive` / `toolbox` / `automation`）、单份 HTML 上限 | ◼ 写死：`artifacts.py` 的 `MODULES` 与 4MB 上限 |
-| `automation.*` | 调度扫描周期（默认 30s）、锁文件路径、连续失败次数上限（5） | ◼ 写死（待实现时集中定义） |
-| `archive.*` | 仓库修改状态的缓存 TTL（30s） | ◼ 写死：`archive.py` |
-
-> `paths.fs_whitelist` 键已删除：File Explorer 白名单按 §3.1 写死，分 `attachment`（个人目录）与 `tool`（固定磁盘 + PATH）两种 scope。
-
-精确模型标识、启停命令与超时参数写死于专用模块（`models.py` / `ornith.py` / `pipeline.py`），为定稿口径，不做配置化。
+| `opencode.network` | 全局设定「引擎」：`lan`（内网 `lan-llm`，默认）/ `wan`（外网 `wan-llm`）；决定模型 id 的 provider 前缀 | 可配置：`settings.json` 键 `network` |
+| `server.port` | 后端端口，默认 8765 | 可配置：`LZY_PORT` |
+| `server.token` | **必填**，固定值可改；HTTP/WS 校验，前端 URL 参数传入 | 可配置：`LZY_TOKEN`（start.sh 生成/复用 token 文件） |
+| `models.*` | 各角色的模型名后半段 + qie-ai 底座映射（provider 前缀由 `opencode.network` 拼出） | `models.py` 常量 |
+| `models.ornith` | Windows 部署标识、启停命令；`context` / `reasoning_budget` / `max_output` / `temperature` 由 `start_ornith.ps1` 参数承载 | `ornith.py` 常量 |
+| `windows_deployment.start/stop` | 启停命令（含 host 改写、后台启动、health 轮询） | `ornith.py` 启停实现 |
+| `paths.tasks_root` | 产物目录相对名，默认 `.lzy-agentic`，位于任务 worktree 分支根下，不作为工作目录 | `.lzy-agentic` 常量 |
+| `prompts.*` | 各步骤提示词模板，含判定协议与任务书提问的 `questions` 输出约定 | `pipeline.py` 内集中定义 |
+| `infra.*` | 工具箱工具登记与安全规则 | 等效承载：`infra_tool` 表字段 + `infra.py` 安全规则 |
+| `artifacts.*` | 产物模块白名单（`archive` / `toolbox` / `automation`）、单份 HTML 上限 4MB | `artifacts.py` 的 `MODULES` |
+| `automation.*` | 调度扫描周期 30s、锁文件路径、连续失败上限 5 | 待实现时集中定义 |
+| `archive.*` | 仓库修改状态缓存 TTL 30s | `archive.py` |
 
 ---
 
@@ -447,13 +436,12 @@ SQLite 默认 `backend/data/workbench.db`（可用 `LZY_DATA_DIR` 覆盖目录�
 - 模型提问统一走列表框；Ornith 无工具能力，执行期工具能力只属 opencode 且受 permission 白名单约束。
 - 不做托盘通知；Tauri Shell 无边框自绘，窗口控制（最小化 / 最大化还原 / 退出）全部由页面按钮承担。
 - 保险柜仅占位，细节待定；不引入 v2 的 observer / supervisor / 干预模块。
-- **平台编程边界**：平台（AI 任务）只能生成浏览器可执行的内容（HTML/CSS/JS）与数据产物；不得修改后端代码与接口。需要 HTML 以外的能力时，由人工新增后端接口后再由平台调用（见 [平台架构](platform-architecture.md) §3）。
-- **产物安全**：产物默认只能调用只读接口；写操作必须由后端转成任务并走人工确认，禁止产物直接执行写操作。
-- **产物所有权**：平台层代码可随版本升级，用户层产物（各模块内容）永不覆盖，仅追加版本。
+
+> 平台编程边界、产物安全与产物所有权见 [平台架构](platform-architecture.md) §3、§5，此处不重复。
 
 ---
 
-## 14. 待定事项（不阻塞定稿）
+## 14. 待定事项
 
 1. 保险柜的存储、加密与访问控制方案。
 2. SSH 隧道 + nginx 公网发布细节。
