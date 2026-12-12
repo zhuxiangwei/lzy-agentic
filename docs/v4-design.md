@@ -97,6 +97,7 @@ UI 顶栏右侧常驻一个全局切换项「引擎」，与状态芯片同排�
 ├── 10-plan-hy4flash.md         # 方案 A
 ├── 11-plan-qwen4.md            # 方案 B
 ├── 12-plan-merged.md           # 融合方案书
+├── 12-verdict.yaml             # C 融合判定（独立短文件，§6）
 ├── 13-confirm-hy4flash.md      # A 复核融合方案
 ├── 14-confirm-qwen4.md         # B 复核融合方案
 ├── 20-execution.md             # 执行产物：修正轮就地改写
@@ -159,10 +160,12 @@ UI 顶栏右侧常驻一个全局切换项「引擎」，与状态芯片同排�
 调度约束：
 
 - 全局单任务队列，不并发；底座只用 `llamacpp` / `strata hy4` / `strata inkling`，`qie_ai` 只切底座，模型由 opencode 的 `providerID/modelID` 指定。每次模型调用显式携带模型标识：`providerID` 取全局设定「引擎」（`lan-llm` / `wan-llm`），`modelID` 随步骤取对应底座承载的模型（A=hy4-flash-sq-128、B=Qwen4-35B-A3B-BF16、C=inkling-2-mini-sq-20、D=Qwen3.8-27B-UD-Q8_K_XL），配对见上表。
-- **底座切换是独立串行步骤**：`qie_ai` 切换经局域网 `:8099` 由后端直接发起，**不经 opencode 会话**；四底座互斥，每次切换 = 改自启 + 整机重启（27–55 s，含服务加载）。切换期间不发起其他调用，**必须等 `qie_ai` 返回（目标底座 active、就绪判定通过）才继续下一步**。
+- **底座切换是独立串行步骤**：`qie_ai` 切换经局域网 `:8099` 由后端直接发起，**不经 opencode 会话**；四底座互斥，每次切换 = 改自启 + 整机重启（物理耗时 27–55 s，含服务加载，实际耗时不固定）。切换期间不发起其他调用，**必须等目标底座 active 且推理端口就绪才继续下一步**。
+  - 超时口径（`models.py` 常量 `SWITCH_TIMEOUT = 300` 秒）：命令等待与就绪轮询共用该值。切换命令因整机重启可能超时不返回，**命令超时不判失败**，转由就绪轮询判定；只有轮询也超过 300 s 仍未就绪才算切换失败（流水线置 aborted）。就绪检查以 `qie_ai status` 的 `units[目标].active == active` 且 `ports.8080 == true` 为准。
 - 每次调用前写 `step` 记录，调用后写产物路径与判定；Windows 部署启停封装为统一接口，异常也必须停止。
 - 模型标识、底座映射、启停命令、超时**集中定义在专用模块并写死**（`models.py` / `ornith.py` / `pipeline.py` 常量），不引入配置文件——单用户定制产品，写死即定稿口径。
 - **Ornith 部署**：`C:\local-desk\start_ornith.ps1`，`llama-server.exe` + param 参数 + 参数数组 + 前台运行，端口 8094，默认 `--host 127.0.0.1`。从 WSL 调用须改写为 `0.0.0.0` 或网关 IP，后台启动 + 轮询 `/health` + 用完停止。
+  - 超时口径（`ornith.py`）：启动脚本命令 30 s（仅拉起后台进程）、就绪轮询 180 s、停止命令 30 s（失败不阻断）、调用 `chat` 3600 s（与 opencode 模型调用超时一致）。这些是进程管理/推理耗时，与底座切换的 `SWITCH_TIMEOUT` 相互独立。
 - **不涉及视觉模型**：Ornith 为纯文本（无 mmproj、无 `--mmproj`，架构 `qwen35moe`），附件图片/视频只登记路径，不做视觉解析。
 
 ### 5.1 Ornith 任务书专用配置
@@ -193,6 +196,7 @@ required_changes: |
 - `PASS` 无问题；`MINOR` 有建议但不阻塞，其建议由终审模型汇总进 `30-final-review-27b.md`，作为最终报告的一部分供人工参考（即「MINOR 待办」）。
 - `MAJOR` / `REJECT` / `blocking: true`：阻塞，按流水线规则处理，不做模型间仲裁；**该规则适用于步骤 A/B/C，终审 D 例外**（见 §7 步骤 D）。
 - `divergence: major`：两份方案严重分歧，融合步骤据此终止任务。
+- **判定载体**：判定结构通常写在评审产物正文末尾；**C 融合步骤例外**——其方案正文较长，模型常在长文末尾漏写 YAML，故改为写入独立短文件 `12-verdict.yaml`，后端解析时优先读该文件、缺失才回退 `12-plan-merged.md` 正文（§7 步骤 B）。其他步骤仍在各自产物正文末尾给出判定。
 - 解析失败、字段缺失、结论矛盾一律按阻塞处理，终止任务；**终审 D 例外**：其结构解析失败不影响任务完成，报告正文照常保留。
 
 ---
@@ -221,7 +225,7 @@ required_changes: |
 ### 步骤 B：方案流水线（全部六种任务类型）
 
 1. **A、B 出双方案**：输入 `01-taskbook.md`（确认版），A、B 各自产出 `10-plan-hy4flash.md`、`11-plan-qwen4.md`。
-2. **C 融合**：输入两份方案书，C 审核并产出唯一 `12-plan-merged.md`，打 tag `plan-merged`；判定 `divergence: major` 或阻塞则**终止任务**。
+2. **C 融合**：输入两份方案书，C 审核并产出唯一 `12-plan-merged.md`，判定另写独立短文件 `12-verdict.yaml`（§6）；打 tag `plan-merged`；判定 `divergence: major` 或阻塞则**终止任务**。
 3. **A、B 复核接受度**：输入 `12-plan-merged.md`，A、B 各自产出 `13-confirm-hy4flash.md`、`14-confirm-qwen4.md`；任一不接受则**终止任务**，均接受则打 tag `plan-accepted` 并进入步骤 C。
 
 ### 步骤 C：执行流水线
