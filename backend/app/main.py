@@ -65,7 +65,7 @@ class TaskCreate(BaseModel):
     ref_dirs: list[str] = []
     settings_note: str = ""
     attachments: list[dict[str, Any]] = []
-    network: str = "lan"
+    network: str = "lan-llm"
     request_text: str = ""
 
 
@@ -82,8 +82,9 @@ async def api_status() -> dict[str, Any]:
 
     try:
         return status_probe.snapshot()
-    except Exception as exc:  # 探测失败不 500，降级为未知
-        return {"qie_ready": False, "inference_idle": None, "error": str(exc)}
+    except Exception as exc:  # 探测异常降级为不可用，不把状态端点打成 500
+        return {"qie_ready": False, "opencode_ready": False,
+                "pipeline_busy": False, "error": str(exc)}
 
 
 @app.get("/api/settings")

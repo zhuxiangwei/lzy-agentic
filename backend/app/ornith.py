@@ -113,13 +113,12 @@ class OrnithClient:
 
     # ── 调用 ──
     def chat(self, prompt: str, *, max_tokens: int = 24576,
-             temperature: float = 0.6, timeout: int = 3600) -> str:
-        """OpenAI 兼容调用；**不传 tools**，无工具请求能力。"""
+             timeout: int = 3600) -> str:
+        """OpenAI 兼容调用；**不传 tools**，采样参数由启动脚本固定。"""
         body: dict[str, Any] = {
             "model": ORNYTH_MODEL,
             "messages": [{"role": "user", "content": prompt}],
             "max_tokens": max_tokens,
-            "temperature": temperature,
             "stream": False,
         }
         data = json.dumps(body).encode()

@@ -52,7 +52,7 @@ def _load_service() -> tuple[str, str]:
 
 
 def _probe_opencode() -> tuple[bool, str]:
-    """带鉴权探活；401 也视为 serve 存活（鉴权配置问题由调用方暴露）。"""
+    """带鉴权探活；只有鉴权通过才算正常。"""
     url, password = _load_service()
     req = urllib.request.Request(f"{url.rstrip('/')}/api/info")
     if password:
@@ -62,9 +62,7 @@ def _probe_opencode() -> tuple[bool, str]:
         with urllib.request.urlopen(req, timeout=4) as r:
             return True, f"serve 正常（HTTP {r.status}）"
     except urllib.error.HTTPError as exc:
-        if exc.code in (401, 403):
-            return True, f"serve 存活但鉴权未通过（HTTP {exc.code}）"
-        return False, f"serve 异常 HTTP {exc.code}"
+        return False, f"serve 鉴权或响应异常 HTTP {exc.code}"
     except (urllib.error.URLError, OSError) as exc:
         return False, f"serve 不可达：{exc}"
 
