@@ -28,6 +28,7 @@
 
 ## 设计文档
 
+- **[文档总索引](docs/README.md)** — 权威层级、需求矩阵、阅读路径（找不到先看这里）
 - [v4 总设计](docs/v4-design.md) — 唯一权威实现设计
 - [平台架构](docs/platform-architecture.md) — 顶层定位：四层结构、能力边界、自举闭环、产物契约
 - [流水线抽象](docs/pipelines.md) — 接力迭代 / AB 赛马 / 圆桌会议，用户可选
