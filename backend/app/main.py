@@ -12,7 +12,7 @@ import time
 from typing import Any
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -370,57 +370,26 @@ async def archive_context() -> dict[str, Any]:
     return archive.build_context()
 
 
-# ── 模块产物（§5）：AI 产出的页面与数据，按版本发布 ──────────
-from . import artifacts  # noqa: E402
+# ── 模块部署页静态挂载（§平台架构 5.5）：同源加载，仅本地资源 ──
+_MODULE_CSP = ("default-src 'none'; script-src 'self' 'unsafe-inline'; "
+               "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+               "font-src 'self' data:; connect-src 'self'")
 
 
-@app.get("/api/artifacts/{module}")
-async def artifacts_list(module: str) -> dict[str, Any]:
-    try:
-        return {"versions": artifacts.list_versions(module)}
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+class _ModuleStaticFiles(StaticFiles):
+    """在模块部署页响应上加 CSP：禁止外网，仅允许同源 /api 与本地资源。"""
+
+    async def __call__(self, scope, receive, send):
+        async def send_csp(message):
+            if message["type"] == "http.response.start":
+                message.setdefault("headers", []).append(
+                    (b"content-security-policy", _MODULE_CSP.encode("latin-1")))
+            await send(message)
+        await super().__call__(scope, receive, send_csp)
 
 
-@app.post("/api/artifacts/{module}")
-async def artifacts_submit(module: str, body: dict[str, Any]) -> dict[str, Any]:
-    try:
-        return artifacts.submit(module, str(body.get("html") or ""),
-                                body.get("data"), str(body.get("prompt") or ""),
-                                body.get("generated_by") or None)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-
-
-@app.get("/api/artifacts/{module}/published")
-async def artifacts_published(module: str):
-    """直接返回 HTML 给 iframe 加载（数据已注入）。"""
-    try:
-        html = artifacts.render_html(module)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-    if html is None:
-        raise HTTPException(status_code=404, detail="该模块尚无已发布产物")
-    return Response(content=html, media_type="text/html; charset=utf-8",
-                    headers={"Content-Security-Policy": "default-src 'none'; "
-                             "style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; "
-                             "img-src 'self' data:; font-src 'self' data:"})
-
-
-@app.post("/api/artifacts/{module}/{pid}/publish")
-async def artifacts_publish(module: str, pid: str) -> dict[str, Any]:
-    try:
-        return artifacts.publish(module, pid)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-
-
-@app.delete("/api/artifacts/{module}/{pid}")
-async def artifacts_remove(module: str, pid: str) -> dict[str, Any]:
-    try:
-        return {"deleted": artifacts.remove(module, pid)}
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+app.mount("/modules", _ModuleStaticFiles(directory=str(settings.modules_root),
+                                         html=True, check_dir=False), name="modules")
 
 
 # ── 静态托管（放最后，避免覆盖 /api 与 /ws）──────────────────

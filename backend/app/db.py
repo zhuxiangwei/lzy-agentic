@@ -107,19 +107,6 @@ CREATE TABLE IF NOT EXISTS archive_source (
     created_at     TEXT NOT NULL,
     updated_at     TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS module_artifact (
-    id           TEXT PRIMARY KEY,
-    module       TEXT NOT NULL,
-    version      INTEGER NOT NULL,
-    status       TEXT NOT NULL DEFAULT 'draft',
-    html         TEXT,
-    data         TEXT,
-    prompt       TEXT,
-    generated_by TEXT,
-    created_at   TEXT NOT NULL,
-    published_at TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_module_artifact ON module_artifact(module, version);
 CREATE INDEX IF NOT EXISTS idx_infra_action_tool ON infra_action(tool_id);
 CREATE INDEX IF NOT EXISTS idx_step_task ON step(task_id);
 CREATE INDEX IF NOT EXISTS idx_artifact_task ON artifact(task_id);
@@ -175,6 +162,8 @@ def init_db() -> None:
     infra_cols = {row[1] for row in conn.execute("PRAGMA table_info(infra_tool)")}
     if "blacklisted" not in infra_cols:
         conn.execute("ALTER TABLE infra_tool ADD COLUMN blacklisted INTEGER NOT NULL DEFAULT 0")
+    # 移除废弃的模块产物版本表（已改为模块仓库合并即发布）
+    conn.execute("DROP TABLE IF EXISTS module_artifact")
     conn.commit()
 
 

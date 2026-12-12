@@ -492,23 +492,16 @@
       '<button class="btn" disabled>新增规则（规划中）</button></div></div>';
   }
 
-  // ── 档案库（§5）：骨架 + 产物容器 ────────────────────────────
-  // 代码只提供：导入入口、构建入口、产物容器、版本选择。
-  // 星图/树等一切内容来自产物（AI 任务产出的 HTML），不在此硬编码。
-  var arch = { sources: [], versions: [], loading: false, err: "" };
+  // ── 档案库（§5）：骨架 + 模块页容器 ──────────────────────────
+  // 代码只提供：导入入口、构建入口、模块页容器（加载 /modules/archive）。
+  // 无版本/发布/回滚：页面由 evolve 任务归档覆盖，不满意就重跑。
+  var arch = { sources: [], loading: false, err: "" };
 
   function loadArchive() {
     arch.loading = true;
     try { renderApp(); } catch (e) { console.error("renderApp failed in loadArchive:", e && e.message); }
-    return Promise.all([
-      API.fetch("/api/archive/sources"),
-      API.fetch("/api/artifacts/archive").catch(function (e) {
-        console.error("artifacts list failed:", e && e.message);
-        return { versions: [] };
-      })
-    ]).then(function (res) {
-      arch.sources = (res[0] && res[0].sources) || [];
-      arch.versions = (res[1] && res[1].versions) || [];
+    return API.fetch("/api/archive/sources").then(function (d) {
+      arch.sources = (d && d.sources) || [];
       arch.loading = false;
       arch.err = "";
       renderApp();
@@ -519,19 +512,10 @@
     });
   }
 
-  function publishedArtifact() {
-    for (var i = 0; i < arch.versions.length; i++) {
-      if (arch.versions[i].status === "published") return arch.versions[i];
-    }
-    return null;
-  }
-
   function renderArchive() {
-    var pub = publishedArtifact();
     var h = '<div class="page-head"><div><span class="eyebrow">ARCHIVE / MODULE</span>' +
-      '<h1 class="page-title">档案库</h1><p class="page-sub">' +
-      (pub ? "内容由产物提供 · 版本 v" + pub.version : "导入仓库后，用任务生成你的档案地图") +
-      '</p></div><div class="head-actions">' +
+      '<h1 class="page-title">档案库</h1><p class="page-sub">页面由 evolve 任务生成 · 合并即发布 · 重跑即覆盖</p>' +
+      '</div><div class="head-actions">' +
       '<button class="btn btn-sm" data-action="arch-refresh">刷新状态</button>' +
       '<button class="btn btn-sm" data-action="arch-import">导入目录</button>' +
       '<button class="btn btn-primary btn-sm" data-action="arch-build"' +
@@ -545,34 +529,24 @@
       h += '<div class="panel"><div class="fs-row"><span class="fs-meta"><span class="spin"></span> 正在读取…</span></div></div>';
       return h;
     }
+
+    // 模块页容器：同源加载部署产物，URL 带 token 供页面调用 /api/*
+    h += '<div class="panel arch-stage"><iframe class="arch-frame" sandbox="allow-scripts allow-same-origin" ' +
+      'src="/modules/archive/index.html?token=' + encodeURIComponent(TOKEN) + '"></iframe></div>';
+
     if (!arch.sources.length) {
-      h += '<div class="panel vault-wrap"><div class="vault-copy" style="padding:26px">' +
+      h += '<div class="panel" style="margin-top:16px"><div class="vault-copy" style="padding:26px">' +
         '<span class="eyebrow">EMPTY</span><h2>还没有导入任何仓库</h2>' +
-        '<p>导入本机的仓库目录后，点「构建档案地图」，由 AI 任务读取这些仓库并产出你要的视图。' +
+        '<p>导入本机的仓库目录后，点「构建档案地图」创建任务，由 AI 读取这些仓库并产出页面。' +
         '档案库只读——不拉取、不提交、不推送、不查看 diff。</p>' +
-        '<ul><li>导入多个仓库作为分析素材</li><li>构建由任务完成，内容可反复重新生成</li>' +
-        '<li>产物先存草稿，确认后发布才生效</li></ul>' +
+        '<ul><li>导入多个仓库作为分析素材</li><li>构建由任务完成，页面可反复重新生成</li>' +
+        '<li>任务归档合并即发布，无版本/回滚</li></ul>' +
         '<button class="btn btn-primary" data-action="arch-import">导入目录</button></div></div>';
       return h;
     }
 
-    if (pub) {
-      h += '<div class="panel arch-stage"><iframe class="arch-frame" sandbox="allow-scripts" ' +
-        'src="/api/artifacts/archive/published?token=' + encodeURIComponent(TOKEN) + '"></iframe></div>';
-      h += '<div class="panel arch-side" style="margin-top:16px"><div class="panel-head"><h3>产物版本</h3>' +
-        '<span class="panel-note">' + arch.versions.length + ' 个版本</span></div><ul class="arch-list">';
-      arch.versions.forEach(function (v) {
-        h += '<li class="arch-item"><span class="arch-name">v' + v.version +
-          (v.status === "published" ? '<i class="mod-dot"></i>' : "") + "</span>" +
-          '<span class="arch-meta">' + esc(v.status) + " · " + esc((v.created_at || "").slice(0, 19)) +
-          " · " + (v.html_size || 0) + " B</span></li>";
-      });
-      h += "</ul></div>";
-      return h;
-    }
-
-    h += '<div class="panel"><div class="panel-head"><h3>已导入的仓库</h3>' +
-      '<span class="panel-note">' + arch.sources.length + ' 个 · 尚无产物</span></div><ul class="arch-list">';
+    h += '<div class="panel" style="margin-top:16px"><div class="panel-head"><h3>已导入的仓库</h3>' +
+      '<span class="panel-note">' + arch.sources.length + ' 个 · 供任务读取的事实素材</span></div><ul class="arch-list">';
     arch.sources.forEach(function (s) {
       h += '<li class="arch-item"><span class="arch-name">' + esc(s.name) +
         (s.modified ? '<i class="mod-dot"></i>' : "") + "</span>" +
@@ -580,38 +554,16 @@
         esc(s.remote_url || "本地") + "</span>" +
         '<button class="arch-del" data-action="arch-remove" data-id="' + esc(s.id) + '" aria-label="移除">×</button></li>';
     });
-    h += "</ul>";
-    h += '<div class="inline-note" style="margin:12px 16px 16px"><span>i</span><span>' +
-      "点「构建档案地图」会创建一个任务，由 AI 读取这些仓库并产出页面；产物先入草稿，确认后发布。</span></div></div>";
+    h += "</ul></div>";
     return h;
   }
 
   function openArchiveBuild() {
-    var lines = arch.sources.map(function (s) {
-      return "- " + s.name + "（" + s.path + "，" + (s.file_count || 0) + " 文件"
-        + (s.remote_url ? "，remote: " + s.remote_url : "") + "）";
-    }).join("\n");
-    var prompt = [
-      "构建档案库页面。",
-      "",
-      "输入素材（本机已导入的仓库）：",
-      lines,
-      "",
-      "要求：",
-      "1. 产出单文件 HTML（内联 CSS/JS），直接可被 iframe 加载。禁止引用外网资源；如需图表库可引用本地 /vendor/force-graph.min.js。",
-      "2. 数据通过 window.__LZY_DATA__ 注入，页面只做渲染，不得调用任何后端接口。",
-      "3. 视觉遵循现有风格：深色背景、等宽字体、青色主色、克制留白。",
-      "4. 内容需体现：仓库规模差异、是否有未提交改动、仓库之间的关联（自行分析 remote/命名/用途推断，并标注依据）。",
-      "5. 页面自带图例与空态说明。",
-      "",
-      "产出后通过 POST /api/artifacts/archive 提交（html + data），再人工确认发布。"
-    ].join("\n");
     var h = modalHead("ARCHIVE / BUILD", "构建档案地图");
     h += '<div class="modal-body"><div class="inline-note"><span>i</span><span>' +
-      "这是投喂给任务的关键词模板，可自行修改。产物先入草稿，确认后发布才生效。</span></div>" +
-      '<textarea id="arch-prompt" class="taskbook-editor" style="height:38vh">' + esc(prompt) + "</textarea></div>" +
+      "创建 evolve 任务在 archive 模块仓库生成页面；你可在控制台核对并手动执行，归档合并即发布。</span></div></div>" +
       '<div class="modal-foot"><button class="btn" data-action="modal-close">取消</button>' +
-      '<button class="btn btn-primary" data-action="arch-build-copy">复制任务书</button></div>';
+      '<button class="btn btn-primary" data-action="arch-build-create">创建任务</button></div>';
     openModal(h);
   }
 
@@ -1187,15 +1139,20 @@
         break;
       case "arch-open": openArchiveBuild(); break;
       case "arch-build": openArchiveBuild(); break;
-      case "arch-build-copy": {
-        var ta = document.getElementById("arch-prompt");
-        if (ta) {
-          ta.select();
-          try { document.execCommand("copy"); toast("任务书已复制，可粘贴到新建任务"); }
-          catch (e) { toast("复制失败，请手动全选复制", "warn"); }
-        }
+      case "arch-build-create":
+        closeModal();
+        API.fetch("/api/tasks", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: "构建档案地图", type: "evolve", module: "archive", cwd: "",
+            ref_dirs: [], settings_note: "", attachments: [],
+            request_text: "在 archive 模块仓库构建档案库展示页。通过同源 /api/archive/context 读取仓库事实清单（名称、remote 原文、文件/目录数、最后提交时间、未提交改动布尔值），只呈现事实，不推断关联。页面只含骨架与本地依赖，动态数据从 /api/* 获取，从 URL 读取 token 调用，禁止外网。深色背景、等宽字体、青色主色；自带图例与空态。外部依赖下载到模块目录后按本地路径引用。",
+            network: state.network === "wan" ? "wan-llm" : "lan-llm"
+          })
+        }).then(function (d) {
+          loadTasks(); toast("已创建 evolve 任务（" + (d.id || "") + "），请到控制台核对并手动执行");
+        }).catch(function (err) { toast("创建任务失败：" + err.message, "warn"); });
         break;
-      }
       case "arch-remove": {
         var rid = el.dataset.id;
         API.fetch("/api/archive/sources/" + encodeURIComponent(rid), { method: "DELETE" })
