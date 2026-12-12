@@ -543,38 +543,48 @@
 
   function openQuestion(ev) {
     // 有 ev 为真实 question.asked 事件（§7.2）；无参为演示预览
-    var q;
     if (ev) {
-      var info = (ev.questions && ev.questions[0]) || {};
-      var opts = (info.options || []).map(function (o) {
-        return { label: o.label || o, desc: o.description || "" };
+      var infos = (ev.questions && ev.questions.length) ? ev.questions : [{ header: "模型提问", question: "模型请求补充信息", options: [] }];
+      state.qQueue = infos.map(function (info) {
+        var opts = (info.options || []).map(function (o) {
+          return { label: o.label || o, desc: o.description || "" };
+        });
+        return {
+          header: info.header || "模型提问",
+          question: info.question || "模型请求补充信息",
+          options: opts.length ? opts : [{ label: "同意", desc: "" }, { label: "拒绝", desc: "" }]
+        };
       });
-      q = {
-        header: info.header || "模型提问",
-        question: info.question || "模型请求补充信息",
-        options: opts.length ? opts : [{ label: "同意", desc: "" }, { label: "拒绝", desc: "" }],
-        request_id: ev.request_id,
-        session_id: ev.session_id
-      };
+      state.qRequest = ev.request_id;
+      state.qSession = ev.session_id;
       state.qTask = ev.task_id || state.taskView;
     } else {
-      q = {
+      state.qQueue = [{
         header: "Inkling 2 Mini · 执行复核",
         question: "执行产物中的测试脚本是否纳入交付文档？",
         options: [
           { label: "纳入交付", desc: "测试脚本随 90-report.md 一起交付到 docs/tasks" },
           { label: "仅留在 git 历史", desc: "交付文档只写结论，脚本靠 commit / tag 追溯" },
           { label: "不产出测试脚本", desc: "从任务书中移除该要求并重审执行产物" }
-        ],
-        request_id: null
-      };
+        ]
+      }];
+      state.qRequest = null;
+      state.qSession = null;
       state.qTask = state.taskView;
     }
+    state.qIndex = 0;
+    state.qAnswers = [];
+    renderQuestion();
+  }
+
+  function renderQuestion() {
+    var q = state.qQueue[state.qIndex];
     state.qSelected = -1;
     state.qCustom = "";
-    state.qRequest = q.request_id;
+    var total = state.qQueue.length;
     var h = modalHead("MODEL QUESTION / question.asked", q.header);
-    h += '<div class="modal-body"><div class="inline-note"><span>i</span><span>' + esc(q.question) + "</span></div>" +
+    h += '<div class="modal-body">' + (total > 1 ? '<div class="panel-note">问题 ' + (state.qIndex + 1) + " / " + total + "</div>" : "") +
+      '<div class="inline-note"><span>i</span><span>' + esc(q.question) + "</span></div>" +
       '<div class="question-options">';
     q.options.forEach(function (o, i) {
       h += '<button class="question-option" data-action="q-select" data-index="' + i + '" data-label="' + esc(o.label) + '"><span class="rad"></span>' +
@@ -908,10 +918,17 @@
         var custom = (document.getElementById("q-custom") || {}).value || "";
         var ans = custom.trim() || state.qLabel || "";
         if (!ans) { toast("请选择一个选项或填写自定义回答", "error"); break; }
+        state.qAnswers.push([ans]);
+        if (state.qIndex + 1 < (state.qQueue || []).length) {
+          state.qIndex += 1;
+          renderQuestion();
+          break;
+        }
         closeModal();
         if (state.qRequest) {
           var isTb = String(state.qRequest).indexOf("tbq-") === 0;
-          sendControl("answer_question", state.qTask, { answer: ans, request_id: state.qRequest },
+          sendControl("answer_question", state.qTask,
+            { answer: state.qAnswers, answers: state.qAnswers, request_id: state.qRequest },
             isTb ? "已补充信息，正在重新生成任务书" : "回答已回传，opencode 继续");
           if (isTb) setTimeout(refreshDetail, 1500);
         } else {
@@ -1246,4 +1263,11 @@
   // 状态芯片：立即拉一次，之后每 10s 刷新
   loadStatus();
   setInterval(loadStatus, 10000);
+  // 浏览器兜底：关窗/刷新确认（Tauri Shell 走桥接的自定义确认，不重复弹原生框）
+  if (!window.__TAURI__) {
+    window.addEventListener("beforeunload", function (e) {
+      e.preventDefault();
+      e.returnValue = "";
+    });
+  }
 })();

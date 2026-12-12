@@ -364,15 +364,24 @@ class PipelineWorker:
                 pass
 
     def answer_question(self, answer: Any, request_id: str | None = None) -> dict[str, Any]:
-        """把用户答案回传 opencode（§7.2）。answer 为字符串或字符串数组。"""
+        """把用户答案回传 opencode（§7.2）。
+
+        opencode v2 协议：answers 按问题顺序，每项为选中 label 数组（二维）。
+        兼容旧前端传单答案字符串，自动包成 [[answer]]。
+        """
         q = self._pending_question
         if not q:
             raise ValueError("当前没有待回答的模型提问")
         rid = request_id or q.get("request_id")
         if not rid:
             raise ValueError("提问缺少 request_id")
-        ans = answer if isinstance(answer, list) else [str(answer)]
-        self.client.question_reply(q["session_id"], rid, ans)
+        if isinstance(answer, list) and answer and isinstance(answer[0], list):
+            answers = answer
+        elif isinstance(answer, list):
+            answers = [[str(x)] for x in answer]
+        else:
+            answers = [[str(answer)]]
+        self.client.question_reply(q["session_id"], rid, answers)
         self._pending_question = None
         tasks.record_event(self._current_task_id, "info",
                            f"用户已回答提问 request={rid}", step="question", model="human")

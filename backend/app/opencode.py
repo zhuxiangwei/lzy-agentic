@@ -100,10 +100,11 @@ class OpenCodeClient:
         return self._data("POST", f"/api/session/{session_id}/interrupt")
 
     def question_reply(self, session_id: str, request_id: str,
-                       answer: Any) -> Any:
+                       answers: list[list[str]]) -> Any:
+        """按 opencode v2 SDK 协议回复：answers 按问题顺序，每项为选中 label 数组。"""
         return self._data("POST",
                           f"/api/session/{session_id}/question/{request_id}/reply",
-                          {"answer": answer})
+                          {"answers": answers})
 
     def question_reject(self, session_id: str, request_id: str) -> Any:
         return self._data("POST",
