@@ -62,14 +62,14 @@ def ensure_base(base: str) -> None:
     unit = base.replace(" ", "-")
     if _target_ready(_base_status(), unit):
         return
-    # 切换 = 整机重启 27–55s，qie_ai 自身常因连接中断/进程重启而迟迟不返回，
-    # 甚至 SSH 断开。命令超时不作为失败——真正的判据是后续"目标底座 active 且
-    # 推理端口就绪"。这里只保证命令已发出，然后交给下面的轮询。
+    # 切换耗时不固定（整机重启 + 服务加载），给足命令等待时间（≥60s）。
+    # 若命令仍超时，不立即判失败——以轮询"目标底座 active + 推理端口就绪"
+    # 为准；只有就绪检查也超时才算真正失败。
     try:
         subprocess.run([_qie_ai(), *base.split()], capture_output=True,
-                       text=True, timeout=90)
+                       text=True, timeout=120)
     except subprocess.TimeoutExpired:
-        pass  # 整机重启中，继续轮询就绪
+        pass  # 命令未返回，转由下面的就绪轮询判定
     except (subprocess.SubprocessError, OSError):
         pass  # 同上：以轮询结果为准
     deadline = time.monotonic() + 180
