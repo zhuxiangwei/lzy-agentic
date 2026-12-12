@@ -755,6 +755,19 @@
     openModal(h, "modal-sm");
   }
 
+  // 终止任务二次确认（不可逆：流水线阻塞即 aborted，不自动重试）
+  function openAbortConfirm() {
+    var t = state.taskDetail;
+    var name = t ? t.title : state.taskView;
+    var h = modalHead("DESTRUCTIVE ACTION / ABORT", "终止任务");
+    h += '<div class="modal-body"><div class="inline-note" style="border-color:#7a2f3f"><span>!</span><span>' +
+      "将终止任务 <b>" + esc(name) + "</b> 的流水线，状态置为「已终止」且不会自动重试。已产生的 git 提交与产物保留，可人工查看；后续需删除或重建任务。" +
+      "</span></div></div>" +
+      '<div class="modal-foot"><button class="btn" data-action="modal-close">取消</button>' +
+      '<button class="btn btn-danger" data-action="abort-confirm">确认终止</button></div>';
+    openModal(h, "modal-sm");
+  }
+
   // 删除任务二次确认（不可逆：worktree/分支清理，tag 保留）
   function openDeleteConfirm() {
     var t = state.taskDetail;
@@ -865,7 +878,9 @@
           setTimeout(refreshDetail, 1200);
         })(el.dataset.id || state.taskView);
         break;
-      case "abort-task":
+      case "abort-task": openAbortConfirm(); break;
+      case "abort-confirm":
+        closeModal();
         sendControl("abort", state.taskView, { note: "人工终止" }, "已请求终止：任务进入 aborted，不自动重试");
         break;
       case "delete-task": openDeleteConfirm(); break;
